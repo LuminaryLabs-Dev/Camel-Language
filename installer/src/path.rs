@@ -16,10 +16,17 @@ struct Edit {
     after: Vec<u8>,
 }
 
+#[cfg(windows)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+struct WindowsPath {
+    value: String,
+    kind: String,
+}
+
 pub struct Plan {
     files: Vec<Edit>,
     #[cfg(windows)]
-    registry: Option<(Option<String>, String)>,
+    registry: Option<(Option<WindowsPath>, WindowsPath)>,
 }
 
 impl Plan {
@@ -34,7 +41,16 @@ impl Plan {
         #[cfg(windows)]
         {
             let before = windows_path(None)?;
-            let after = add_windows_entry(before.as_deref().unwrap_or(""), &bin.to_string_lossy());
+            let value = add_windows_entry(
+                before.as_ref().map_or("", |entry| entry.value.as_str()),
+                &bin.to_string_lossy(),
+            );
+            let after = WindowsPath {
+                value,
+                kind: before
+                    .as_ref()
+                    .map_or_else(|| "String".into(), |entry| entry.kind.clone()),
+            };
             Ok(Self {
                 files: Vec::new(),
                 registry: Some((before, after)),
@@ -59,7 +75,7 @@ impl Plan {
         {
             self.registry
                 .as_ref()
-                .is_some_and(|(before, after)| before.as_deref().unwrap_or("") != after.as_str())
+                .is_some_and(|(before, after)| before.as_ref() != Some(after))
         }
         #[cfg(not(windows))]
         {
@@ -72,14 +88,19 @@ impl Plan {
         {
             if owned {
                 let before = windows_path(None)?;
-                if let Some(after) = remove_owned_windows_entry(
-                    before.as_deref().unwrap_or(""),
-                    &bin.to_string_lossy(),
-                ) {
-                    return Ok(Self {
-                        files: Vec::new(),
-                        registry: Some((before, after)),
-                    });
+                if let Some(entry) = &before {
+                    if let Some(value) =
+                        remove_owned_windows_entry(&entry.value, &bin.to_string_lossy())
+                    {
+                        let after = WindowsPath {
+                            value,
+                            kind: entry.kind.clone(),
+                        };
+                        return Ok(Self {
+                            files: Vec::new(),
+                            registry: Some((before, after)),
+                        });
+                    }
                 }
             }
         }
@@ -100,23 +121,18 @@ impl Plan {
             changed.push(edit);
         }
         #[cfg(windows)]
-        if let Some((_, after)) = &self.registry {
-            if let Err(error) = windows_path(Some(Some(after))) {
-                self.rollback()?;
-                return Err(error);
-            }
+        if let Some((before, after)) = &self.registry {
+            // Compare against the raw registry snapshot even for a no-op. Never
+            // restore a stale snapshot over another process's PATH changes.
+            windows_path(Some((before.as_ref(), after)))?;
         }
         Ok(())
     }
 
-    #[cfg(any(windows, test))]
+    #[cfg(test)]
     pub fn rollback(&self) -> Result<()> {
         for edit in self.files.iter().rev() {
             restore(edit)?;
-        }
-        #[cfg(windows)]
-        if let Some((before, _)) = &self.registry {
-            windows_path(Some(before.as_deref()))?;
         }
         Ok(())
     }
@@ -240,7 +256,7 @@ fn add_windows_entry(current: &str, bin: &str) -> String {
     if current.is_empty() {
         bin.into()
     } else {
-        format!("{};{bin}", current.trim_end_matches(';'))
+        format!("{current};{bin}")
     }
 }
 
@@ -250,6 +266,7 @@ fn normalize_windows_entry(value: &str) -> String {
         .trim()
         .trim_matches('"')
         .trim_end_matches(['\\', '/'])
+        .replace('/', "\\")
         .to_lowercase()
 }
 
@@ -276,29 +293,76 @@ fn remove_owned_windows_entry(current: &str, bin: &str) -> Option<String> {
 }
 
 #[cfg(windows)]
-fn windows_path(value: Option<Option<&str>>) -> Result<Option<String>> {
+fn windows_path(
+    change: Option<(Option<&WindowsPath>, &WindowsPath)>,
+) -> Result<Option<WindowsPath>> {
     use std::{os::windows::process::CommandExt, process::Command};
-    // Values travel through environment variables, never through script interpolation.
-    let script = if value.is_some() {
-        "$ErrorActionPreference='Stop'; $value = if ($env:CAMEL_SETUP_CLEAR_PATH -eq '1') { $null } else { $env:CAMEL_SETUP_USER_PATH }; [Environment]::SetEnvironmentVariable('Path', $value, 'User'); ConvertTo-Json -InputObject ([Environment]::GetEnvironmentVariable('Path','User')) -Compress"
-    } else {
-        "$ErrorActionPreference='Stop'; ConvertTo-Json -InputObject ([Environment]::GetEnvironmentVariable('Path','User')) -Compress"
-    };
-    let mut command = Command::new("powershell.exe");
-    let script = format!("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); {script}");
+
+    // Read the literal registry value and its type; the Environment API can
+    // expand %variables% and change REG_EXPAND_SZ into REG_SZ on a rewrite.
+    // Both expected and replacement snapshots travel through JSON environment
+    // variables, never through interpolation into the PowerShell source.
+    let script = r#"
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+if ($null -eq $key) { throw 'Windows user Environment registry key is missing.' }
+try {
+    function Read-UserPath {
+        $value = $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if ($null -eq $value) { return $null }
+        $kind = $key.GetValueKind('Path').ToString()
+        if ($kind -notin @('String', 'ExpandString') -or $value -isnot [string]) {
+            throw 'Unsupported user PATH registry type.'
+        }
+        return @{ value = $value; kind = $kind }
+    }
+    function Same-Path($left, $right) {
+        if ($null -eq $left -or $null -eq $right) {
+            return ($null -eq $left -and $null -eq $right)
+        }
+        return ($left.kind -ceq $right.kind -and $left.value -ceq $right.value)
+    }
+    $current = Read-UserPath
+    if ($env:CAMEL_SETUP_WRITE_PATH -eq '1') {
+        $expected = ConvertFrom-Json -InputObject $env:CAMEL_SETUP_EXPECTED_PATH
+        $next = ConvertFrom-Json -InputObject $env:CAMEL_SETUP_NEXT_PATH
+        if (-not (Same-Path $current $expected)) {
+            throw 'User PATH changed during setup; retry after other editors finish.'
+        }
+        if (-not (Same-Path $current $next)) {
+            $kind = [Microsoft.Win32.RegistryValueKind]$next.kind
+            $key.SetValue('Path', [string]$next.value, $kind)
+            $current = Read-UserPath
+            if (-not (Same-Path $current $next)) {
+                throw 'User PATH readback did not match the intended value.'
+            }
+        }
+    }
+    ConvertTo-Json -InputObject $current -Compress
+} finally {
+    $key.Dispose()
+}
+"#;
+    // Resolve PowerShell from the system directory rather than the user's PATH.
+    let system_root = std::env::var_os("SystemRoot").ok_or("SystemRoot is not set.")?;
+    let executable =
+        PathBuf::from(system_root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    let mut command = Command::new(executable);
     command.creation_flags(0x08000000).args([
         "-NoLogo",
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        &script,
+        script,
     ]);
-    if let Some(value) = value {
-        command.env("CAMEL_SETUP_USER_PATH", value.unwrap_or(""));
-        command.env(
-            "CAMEL_SETUP_CLEAR_PATH",
-            if value.is_none() { "1" } else { "0" },
-        );
+    command.env(
+        "CAMEL_SETUP_WRITE_PATH",
+        if change.is_some() { "1" } else { "0" },
+    );
+    if let Some((before, after)) = change {
+        command.env("CAMEL_SETUP_EXPECTED_PATH", serde_json::to_string(&before)?);
+        command.env("CAMEL_SETUP_NEXT_PATH", serde_json::to_string(after)?);
     }
     let output = command.output()?;
     if !output.status.success() {
@@ -308,7 +372,49 @@ fn windows_path(value: Option<Option<&str>>) -> Result<Option<String>> {
         )
         .into());
     }
-    Ok(serde_json::from_slice(&output.stdout)?)
+    let actual: Option<WindowsPath> = serde_json::from_slice(&output.stdout)?;
+    if let Some((before, after)) = change {
+        if actual.as_ref() != Some(after) {
+            return Err("Windows user PATH readback mismatch.".into());
+        }
+        if before != Some(after) {
+            notify_environment_changed();
+        }
+    }
+    Ok(actual)
+}
+
+#[cfg(windows)]
+fn notify_environment_changed() {
+    // Broadcast the standard environment-change message for new shells.
+    // The registry write is already verified; an unresponsive window must
+    // not turn it into a failed transaction.
+    use std::ffi::c_void;
+    #[link(name = "user32")]
+    extern "system" {
+        fn SendMessageTimeoutW(
+            window: *mut c_void,
+            message: u32,
+            wparam: usize,
+            lparam: isize,
+            flags: u32,
+            timeout: u32,
+            result: *mut usize,
+        ) -> isize;
+    }
+    let environment: Vec<u16> = "Environment\0".encode_utf16().collect();
+    let mut result = 0;
+    unsafe {
+        SendMessageTimeoutW(
+            0xffffusize as *mut c_void,
+            0x001a,
+            0,
+            environment.as_ptr() as isize,
+            0x0002,
+            100,
+            &mut result,
+        );
+    }
 }
 
 fn restore(edit: &Edit) -> Result<()> {
@@ -350,6 +456,19 @@ mod tests {
             add_windows_entry("C:\\Tools", "C:\\Camel\\bin"),
             "C:\\Tools;C:\\Camel\\bin"
         );
+    }
+
+    #[test]
+    fn windows_path_round_trip_preserves_raw_separators_and_variables() {
+        let original = r"%USERPROFILE%\bin;C:\Tools;;";
+        let bin = r"C:\Camel\bin";
+        let added = add_windows_entry(original, bin);
+        assert_eq!(added, format!("{original};{bin}"));
+        assert_eq!(
+            remove_owned_windows_entry(&added, bin).as_deref(),
+            Some(original)
+        );
+        assert_eq!(add_windows_entry(r"C:/Camel/bin", bin), r"C:/Camel/bin");
     }
 
     #[test]
