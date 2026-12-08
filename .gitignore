@@ -36,3 +36,6 @@ coverage/
 *.profraw
 *.log
 *.tmp
+
+# Opt-in private local kernel databases and their WAL/backup files.
+/.camel/

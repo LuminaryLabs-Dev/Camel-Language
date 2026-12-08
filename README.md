@@ -4,7 +4,7 @@ Camel is a programming language for agentic workflows. The development candidate
 
 ## Intelligence kernel (R01 alpha)
 
-Run an offline workflow with `camel run Camel/examples/programming_core.camel --kernel-db ./runs.sqlite --json -- 6`. Use `camel runs ./runs.sqlite list` to inspect durable run identities, event journals and metadata after restarting. Set `CAMEL_KERNEL_DB` before starting Studio to use the same local database. See the [kernel guide](docs/production/R01-intelligence-kernel.md) for state, cancellation, sensitive data, and backups.
+Create a private, ignored `.camel` directory, then run an offline workflow with `camel run Camel/examples/programming_core.camel --kernel-db ./.camel/runs.sqlite --json -- 6`. Use `camel runs ./.camel/runs.sqlite list` to inspect durable run identities, event journals and metadata after restarting. Set `CAMEL_KERNEL_DB` before starting Studio to use the same local database. See the [kernel guide](docs/production/R01-intelligence-kernel.md) for state, cancellation, sensitive data, and backups.
 
 ## Install and build
 

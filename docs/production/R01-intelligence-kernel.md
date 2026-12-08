@@ -17,20 +17,21 @@
 Use a fresh private directory for your database. No model endpoint is necessary for the programming example.
 
 ```powershell
-cargo run --manifest-path runtime/Cargo.toml --locked -- run Camel/examples/programming_core.camel --kernel-db ./runs.sqlite --capture-result --json -- 6
-cargo run --manifest-path runtime/Cargo.toml --locked -- runs ./runs.sqlite list
+New-Item -ItemType Directory -Force .camel | Out-Null
+cargo run --manifest-path runtime/Cargo.toml --locked -- run Camel/examples/programming_core.camel --kernel-db ./.camel/runs.sqlite --capture-result --json -- 6
+cargo run --manifest-path runtime/Cargo.toml --locked -- runs ./.camel/runs.sqlite list
 ```
 
 The run ID is printed to stderr, and the original JSON result remains on stdout. Close the process, then reopen by ID:
 
 ```powershell
-$run = (cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./runs.sqlite list | ConvertFrom-Json)[0].id
-cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./runs.sqlite inspect $run
-cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./runs.sqlite events $run
-$artifact = (cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./runs.sqlite artifacts $run | ConvertFrom-Json)[0].id
-cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./runs.sqlite export $run $artifact
-cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./runs.sqlite backup ./runs-backup.sqlite
-cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./runs-backup.sqlite restore ./runs-restored.sqlite
+$run = (cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./.camel/runs.sqlite list | ConvertFrom-Json)[0].id
+cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./.camel/runs.sqlite inspect $run
+cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./.camel/runs.sqlite events $run
+$artifact = (cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./.camel/runs.sqlite artifacts $run | ConvertFrom-Json)[0].id
+cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./.camel/runs.sqlite export $run $artifact
+cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./.camel/runs.sqlite backup ./.camel/runs-backup.sqlite
+cargo run --quiet --manifest-path runtime/Cargo.toml --locked -- runs ./.camel/runs-backup.sqlite restore ./.camel/runs-restored.sqlite
 ```
 
 Without `--capture-result`, only a result artifact's metadata is retained. Studio uses metadata-only mode when launched with `CAMEL_KERNEL_DB` set to the same absolute database path; its existing worker protocol and normal output remain intact. Unset the variable to restore legacy non-persistent behavior.

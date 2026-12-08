@@ -174,10 +174,8 @@ fn checkpoint_and_task_operations_are_recorded_without_payloads() {
     let mut host = Host::default();
     let run = service.start(&mut host).unwrap();
     let id = run.id().clone();
-    let compiled = program("int Twice(int n) { return n * 2; } workflow int Main() { int n = 4; Task<int> pending = spawn Twice(n); int answer = await pending; checkpoint(\"stable\"); return answer; }");
     // Checkpoints reject unsupported Task values in lexical scopes; scope the
     // task explicitly in a block, retaining only its serializable result.
-    let _ = compiled;
     let compiled = program("int Twice(int n) { return n * 2; } workflow int Main() { int answer = 0; { Task<int> pending = spawn Twice(4); answer = await pending; } checkpoint(\"stable\"); return answer; }");
     let engine = Engine::new(compiled, host).with_checkpoint_file(dir.path().join("checkpoint.json"));
     let result = run.execute(&engine, "Main", vec![], false).unwrap().unwrap();
@@ -232,4 +230,39 @@ fn actual_cli_reopens_run_and_exports_artifact() {
     let artifacts = cli(&["runs", "runs.sqlite", "artifacts", id], dir.path());
     let artifact = artifacts[0]["id"].as_str().unwrap();
     assert_eq!(cli(&["runs", "runs.sqlite", "export", id, artifact], dir.path()), 91);
+}
+
+#[test]
+fn mock_agent_and_tool_effects_have_scoped_durable_identities() {
+    use camel_audio_runtime::language::{Capability, ModelProvider, ProviderCapabilities};
+    struct Fixture;
+    impl ModelProvider for Fixture {
+        fn capabilities(&self) -> ProviderCapabilities {
+            ProviderCapabilities { tool_calls: true, structured_output: true, token_usage: true }
+        }
+        fn complete(&self, _request: serde_json::Value) -> Result<serde_json::Value, String> {
+            Ok(serde_json::json!({"role":"assistant","content":"fixture-secret-answer","usage":{"total_tokens":7}}))
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let service = RunService::open(dir.path().join("effects.sqlite")).unwrap();
+    let mut host = Host {
+        provider: Some(Arc::new(Fixture)),
+        approved_capabilities: Some([Capability::Model].into_iter().collect()),
+        ..Host::default()
+    };
+    let run = service.start(&mut host).unwrap();
+    let id = run.id().clone();
+    let engine = Engine::new(program(r#"agent A { model = "fixture-secret-model"; } tool int Count(string text) { handler = "text.length"; } workflow string Main() { int count = Count("fixture-secret-input"); return A.run($"count {count}").text; }"#), host);
+    let result = run.execute(&engine, "Main", vec![], false).unwrap().unwrap();
+    assert!(matches!(result.value, Value::String(value) if value == "fixture-secret-answer"));
+    let store = service.store();
+    let events = all_events(store, &store.inspect(&id).unwrap());
+    for kind in [camel_audio_runtime::kernel::OperationKind::Agent, camel_audio_runtime::kernel::OperationKind::Model, camel_audio_runtime::kernel::OperationKind::Tool] {
+        assert!(events.iter().any(|event| matches!(event.data, EventData::OperationStarted { kind: actual, .. } if actual == kind)));
+    }
+    let budget = store.budget(&id).unwrap().unwrap();
+    assert_eq!(budget.tokens_used, 7);
+    assert_eq!(budget.tool_calls_used, 1);
+    assert!(!serde_json::to_string(&events).unwrap().contains("fixture-secret"));
 }

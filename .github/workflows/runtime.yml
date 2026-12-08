@@ -28,6 +28,8 @@ jobs:
       - run: cargo fmt --manifest-path runtime/Cargo.toml --check
       - run: cargo clippy --manifest-path runtime/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo test --manifest-path runtime/Cargo.toml --locked
+      - name: Verify R01 intelligence kernel acceptance
+        run: cargo test --manifest-path runtime/Cargo.toml --locked --test kernel
       - name: Verify source library lock reproducibility
         shell: pwsh
         run: |
