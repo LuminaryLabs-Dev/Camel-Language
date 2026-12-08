@@ -1,6 +1,6 @@
 [package]
 name = "camel-setup"
-version = "0.3.1"
+version = "0.4.0-alpha.1"
 edition = "2021"
 rust-version = "1.88"
 description = "Native cross-platform installation wizard for Camel distributions"

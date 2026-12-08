@@ -1,0 +1,38 @@
+name: R01 dependency resolution
+on:
+  push:
+    branches: [landmark/r01-lock-resolution]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Resolve only new dependencies from existing lockfiles
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo update --manifest-path runtime/Cargo.toml --workspace
+          cargo update --manifest-path studio/Cargo.toml --workspace
+          cargo metadata --manifest-path runtime/Cargo.toml --format-version 1 --locked > "$RUNNER_TEMP/runtime-metadata.json"
+          cargo metadata --manifest-path studio/Cargo.toml --format-version 1 --locked > "$RUNNER_TEMP/studio-metadata.json"
+      - name: Export resolved lockfiles and exact patch
+        run: |
+          git diff --no-color -- runtime/Cargo.lock studio/Cargo.lock > "$RUNNER_TEMP/r01-lock.patch"
+          echo 'R01_LOCK_PATCH_BEGIN'
+          cat "$RUNNER_TEMP/r01-lock.patch"
+          echo 'R01_LOCK_PATCH_END'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: R01-resolved-locks
+          path: |
+            runtime/Cargo.lock
+            studio/Cargo.lock
+            ${{ runner.temp }}/r01-lock.patch
+          if-no-files-found: error
