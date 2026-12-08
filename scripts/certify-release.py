@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = "LuminaryLabs-Dev/Camel-Language"
 LIFECYCLE = {"priorCleanInstallAndUpgradeHashes", "agentReplay", "cleanUninstall", "repeatUninstall",
              "ownedPathRemoval", "preexistingPathPreserved", "modifiedFileRefused",
-             "unownedFilePreserved", "externalUserDataPreserved"}
+             "unownedFilePreserved", "externalUserDataPreserved", "rawPathTypePreserved",
+             "repeatPathUpgrade", "noPathUninstallPreserved"}
 
 
 def require(value, message):
@@ -88,6 +89,35 @@ def fetch_run(run_id, revision, workflow):
     return validate_run(run, jobs["jobs"], revision, workflow)
 
 
+def latest_green_run(runs, revision, workflow):
+    matches = [run for run in runs if run["head_sha"] == revision
+               and run["event"] == "push" and run["head_branch"] == "main"
+               and run["path"].split("@", 1)[0] == f".github/workflows/{workflow}.yml"
+               and run["head_repository"]["full_name"] == REPO]
+    if not matches:
+        return None
+    # Never fall back to an older green run when a newer attempt failed.
+    latest = max(matches, key=lambda run: (run["id"], run["run_attempt"]))
+    if latest["status"] != "completed" or latest["conclusion"] != "success":
+        return None
+    return str(latest["id"])
+
+
+def select_runs(revision):
+    selected = {}
+    for workflow in GATES:
+        response = api(f"repos/{REPO}/actions/workflows/{workflow}.yml/runs"
+                       f"?head_sha={revision}&branch=main&event=push&per_page=100")
+        if response["total_count"] != len(response["workflow_runs"]):
+            raise ValueError(f"Incomplete {workflow} run inventory")
+        run_id = latest_green_run(response["workflow_runs"], revision, workflow)
+        if run_id is None:
+            print(f"Certification deferred: {workflow} has no latest successful run for {revision}.")
+            return None
+        selected[workflow] = run_id
+    return selected
+
+
 def download(run_id, name, directory):
     directory.mkdir(parents=True, exist_ok=False)
     gh("run", "download", run_id, "--repo", REPO, "--name", name, "--dir", str(directory))
@@ -110,6 +140,23 @@ def certify(args):
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     require(os.environ.get("GITHUB_REF") == "refs/heads/main" and os.environ.get("GITHUB_SHA") == revision,
             "Certification requires the exact main checkout in GitHub Actions")
+    require(api(f"repos/{REPO}/branches/main")["commit"]["sha"] == revision,
+            "Main advanced; certify its new exact revision instead")
+    if args.auto:
+        import tomllib
+        with (ROOT / "runtime/Cargo.toml").open("rb") as stream:
+            if tomllib.load(stream)["package"]["version"] != "0.3.1":
+                print("Certification deferred: this workflow is for the 0.3.1 candidate.")
+                return
+        selected = select_runs(revision)
+        if selected is None:
+            return
+        args.runtime_run = selected["runtime"]
+        args.library_run = selected["library-manager"]
+        args.distribution_run = selected["distribution"]
+    else:
+        require(all((args.runtime_run, args.library_run, args.distribution_run)),
+                "Supply all three exact main-push run IDs, or use --auto")
     runs = {name: fetch_run(run_id, revision, name) for name, run_id in
             [("runtime", args.runtime_run), ("library-manager", args.library_run), ("distribution", args.distribution_run)]}
     with tempfile.TemporaryDirectory(prefix="camel-release-") as tmp:
@@ -161,14 +208,17 @@ def certify(args):
                     "languageEdition": "0.2", "sourceRevision": revision, "candidate": actual, "ci": runs,
                     "sourceReports": reports, "buildReceipt": build, "nativeLifecycle": lifecycle,
                     "publication": "not published by certification"}
+        require(api(f"repos/{REPO}/branches/main")["commit"]["sha"] == revision,
+                "Main advanced while certification was running")
         args.output.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"PASS: R00 release certification for {revision} and archive {actual['sha256']}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--auto", action="store_true")
     for name in ("runtime-run", "library-run", "distribution-run"):
-        parser.add_argument("--" + name, required=True)
+        parser.add_argument("--" + name)
     parser.add_argument("--output", type=Path, required=True)
     certify(parser.parse_args())
 

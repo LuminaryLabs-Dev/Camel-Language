@@ -1,9 +1,9 @@
 name: Camel library manager
 on:
   push:
-    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "packages/camel-library-manager/**", "libraries/**", ".github/workflows/library-manager.yml"]
+    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "scripts/certify-release.py", ".github/workflows/release-certification.yml", "packages/camel-library-manager/**", "libraries/**", ".github/workflows/library-manager.yml"]
   pull_request:
-    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "packages/camel-library-manager/**", "libraries/**", ".github/workflows/library-manager.yml"]
+    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "scripts/certify-release.py", ".github/workflows/release-certification.yml", "packages/camel-library-manager/**", "libraries/**", ".github/workflows/library-manager.yml"]
   workflow_dispatch:
 jobs:
   package:

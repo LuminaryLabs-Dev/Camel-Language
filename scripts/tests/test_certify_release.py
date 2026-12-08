@@ -21,6 +21,18 @@ class ReleaseGateTests(unittest.TestCase):
         revision, run, jobs = self.fixture()
         self.assertEqual(cert.validate_run(run, jobs, revision, "runtime")["runId"], 1)
 
+    def test_auto_selection_requires_latest_exact_main_success(self):
+        revision, run, _ = self.fixture()
+        run["head_repository"] = {"full_name": cert.REPO}
+        self.assertEqual(cert.latest_green_run([run], revision, "runtime"), "1")
+        newer = {**run, "id": 2, "status": "in_progress", "conclusion": None}
+        self.assertIsNone(cert.latest_green_run([run, newer], revision, "runtime"))
+        self.assertIsNone(cert.latest_green_run([run, {**newer, "status": "completed", "conclusion": "failure"}], revision, "runtime"))
+        other = {**newer, "head_sha": "b" * 40}
+        self.assertEqual(cert.latest_green_run([run, other], revision, "runtime"), "1")
+        pull = {**run, "event": "pull_request"}
+        self.assertIsNone(cert.latest_green_run([pull], revision, "runtime"))
+
     def test_rejects_wrong_revision_and_skipped_required_gate(self):
         revision, run, jobs = self.fixture()
         with self.assertRaises(ValueError):

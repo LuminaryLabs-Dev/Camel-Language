@@ -43,7 +43,7 @@ $target = Join-Path $env:LOCALAPPDATA 'Programs/Camel'
 Start-Process -FilePath $setup -ArgumentList @('--bundle', ('"' + $bundle + '"'), '--uninstall-from', ('"' + $target + '"')) -Wait
 ```
 
-This removes only the receipt's checksum-verified managed files. Unrelated files and external user data remain. If managed files are modified/missing or the receipt/bundle does not match, uninstall refuses without removing files. Upgrade older installs first. Windows removes only the exact installer-owned user PATH entry; `--no-path` leaves PATH alone. Pre-existing/ambiguous/legacy entries and Unix shell PATH blocks are preserved for manual cleanup. Interrupted removals can leave a sibling `.camel-uninstall-*` recovery folder containing staged managed files; restore it before retrying. The setup executable is run from the matching extracted bundle, not from the installed program.
+This removes only the receipt's checksum-verified managed files. Unrelated files and external user data remain. If managed files are modified/missing or the receipt/bundle does not match, uninstall refuses without removing files. Upgrade older installs first. Windows preserves the raw user PATH registry type, unexpanded variables and existing separators, and removes only the exact installer-owned user PATH entry; `--no-path` leaves PATH alone. Pre-existing/ambiguous/legacy entries and Unix shell PATH blocks are preserved for manual cleanup. Interrupted removals can leave a sibling `.camel-uninstall-*` recovery folder containing staged managed files; restore it before retrying. The setup executable is run from the matching extracted bundle, not from the installed program.
 
 ## Platform requirements
 
