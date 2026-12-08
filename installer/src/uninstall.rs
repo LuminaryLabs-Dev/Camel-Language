@@ -263,7 +263,10 @@ mod tests {
         fs::write(destination.join("bin/camel"), b"modified").unwrap();
         assert!(uninstall(&bundle, &destination, false).is_err());
         assert!(destination.join("INSTALLATION.json").is_file());
-        assert_eq!(fs::read(destination.join("bin/camel")).unwrap(), b"modified");
+        assert_eq!(
+            fs::read(destination.join("bin/camel")).unwrap(),
+            b"modified"
+        );
     }
 
     #[test]
@@ -273,7 +276,11 @@ mod tests {
         let result = uninstall(&bundle, &destination, false).unwrap();
         assert!(!result.preserved_unowned_files);
         assert!(!destination.exists());
-        assert!(uninstall(&bundle, &destination, false).unwrap().already_absent);
+        assert!(
+            uninstall(&bundle, &destination, false)
+                .unwrap()
+                .already_absent
+        );
     }
 
     #[test]
