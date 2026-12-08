@@ -131,6 +131,11 @@ fn parallel_agent_workflow_round_trips_through_worker_and_http_adapter() {
                 }
                 Err(e) => panic!("{e}"),
             };
+            // Windows may inherit nonblocking mode from the listener.
+            socket.set_nonblocking(false).unwrap();
+            socket
+                .set_write_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
             socket
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();
