@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths: [".gitattributes", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "docs/**", "conformance/**", "Camel/examples/**", "examples/**", "Camel/docs/**", "README.md", "LICENSE", ".gitignore", "scripts/**", ".github/workflows/**"]
+    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "docs/**", "conformance/**", "Camel/examples/**", "examples/**", "Camel/docs/**", "README.md", "LICENSE", ".gitignore", "scripts/**", ".github/workflows/**"]
   workflow_dispatch:
     inputs:
       include_studio:
@@ -11,7 +11,7 @@ on:
         type: boolean
         default: true
   pull_request:
-    paths: [".gitattributes", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "docs/**", "conformance/**", "Camel/examples/**", "examples/**", "Camel/docs/**", "README.md", "LICENSE", ".gitignore", "scripts/**", ".github/workflows/**"]
+    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "docs/**", "conformance/**", "Camel/examples/**", "examples/**", "Camel/docs/**", "README.md", "LICENSE", ".gitignore", "scripts/**", ".github/workflows/**"]
 permissions:
   contents: read
 jobs:
@@ -22,9 +22,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Select pinned Rust and bind build to clean checkout
+        shell: pwsh
+        run: ./scripts/set-build-context.ps1 -InstallToolchain
       - run: cargo fmt --manifest-path runtime/Cargo.toml --check
       - run: cargo clippy --manifest-path runtime/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo test --manifest-path runtime/Cargo.toml --locked
@@ -65,6 +70,14 @@ jobs:
           [IO.Compression.ZipFile]::ExtractToDirectory($archive, $bundle)
           $manifest = Get-Content -LiteralPath (Join-Path $bundle 'BUNDLE_MANIFEST.json') -Raw | ConvertFrom-Json
           $payload = Get-Content -LiteralPath (Join-Path $bundle 'INSTALLER_BUNDLE.json') -Raw | ConvertFrom-Json
+          $receipt = Get-Content -LiteralPath (Join-Path $bundle 'BUILD_RECEIPT.json') -Raw | ConvertFrom-Json
+          if ($receipt.schema -ne 'camel.build-receipt.v1' -or $receipt.sourceRevision -ne $env:CAMEL_BUILD_SOURCE -or $payload.version -ne "v.$($receipt.version)") {
+            throw 'Build receipt does not identify this candidate.'
+          }
+          foreach ($binary in $receipt.binaries) {
+            $actual = (Get-FileHash -LiteralPath (Join-Path $bundle $binary.path) -Algorithm SHA256).Hash
+            if ($actual -ne $binary.sha256 -or $binary.identity.sourceRevision -ne $receipt.sourceRevision -or $binary.identity.version -ne $receipt.version) { throw "Binary identity mismatch: $($binary.path)" }
+          }
           foreach ($file in $manifest) {
             $actual = (Get-FileHash -LiteralPath (Join-Path $bundle $file.path) -Algorithm SHA256).Hash
             if ($actual -ne $file.sha256) { throw "Bundle checksum mismatch: $($file.path)" }
@@ -99,4 +112,9 @@ jobs:
         with:
           name: Camel-Setup-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/camel-candidate-setup.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Camel-Build-Receipt-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.temp }}/camel-setup-bundle/BUILD_RECEIPT.json
           if-no-files-found: error

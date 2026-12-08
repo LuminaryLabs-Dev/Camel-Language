@@ -10,6 +10,13 @@ use std::{
     sync::Arc,
 };
 
+mod build_identity {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../build-support/identity.rs"
+    ));
+}
+
 fn main() {
     if let Err(e) = run() {
         eprintln!("Camel error: {e}");
@@ -38,6 +45,7 @@ struct Options {
 }
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
+    build_identity::handle_build_info(&args);
     if args.first().is_some_and(|s| s == "library" || s == "lib") {
         return library_command(&args[1..]);
     }
@@ -52,7 +60,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args == ["--version"] {
-        println!("Camel v.0.3.0");
+        println!("Camel v.{}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     let options = options(args).map_err(std::io::Error::other)?;
@@ -555,8 +563,13 @@ fn options(args: Vec<String>) -> Result<Options, String> {
 }
 fn help() {
     println!(
-        r#"Camel v.0.3.0 — source-backed agent programming language
+        "Camel v.{} — source-backed agent programming language",
+        env!("CARGO_PKG_VERSION")
+    );
+    println!(
+        r#"
 
+  camel --build-info <output.json>
   camel check <file.camel>
   camel [run] <file.camel> [--workflow Main] [--json] [--trace] [--steps N] [--tool-calls N] [--tokens N] [--timeout-seconds N] [--approve capability]... -- [arguments]
   camel record <file.camel> [--seconds N|--until-enter] [--save-recording path] [--approve microphone] -- [arguments]

@@ -13,7 +13,7 @@ cargo test --manifest-path runtime/Cargo.toml --locked
 cargo build --release --manifest-path runtime/Cargo.toml --locked
 ```
 
-Studio and installer have their own `Cargo.lock` files and checks; see their READMEs. CI uses `--locked` for builds and tests. The source manifests use SemVer `0.3.0`; the app and Windows distribution display `v.0.3.0`.
+Studio and installer have their own `Cargo.lock` files and checks; see their READMEs. CI uses the exact Rust release in `rust-toolchain.toml` and `--locked` for builds and tests. R00-03 introduces fresh Windows/Linux source verification and native build receipts; see [the candidate build guide](docs/INSTALLATION.md). The source manifests use SemVer `0.3.0`; the app and Windows distribution display `v.0.3.0`.
 
 ## v.0.3.0 readiness and known limits
 
@@ -50,8 +50,8 @@ This table records what the current source actually guarantees. The Camel langua
 - Added direct coverage for checkpoint scope restoration, model replay without a provider and stale-source rejection, byte-stable evaluation reports, provenance-bearing agent handoffs, imported source spans, and Studio Problems navigation/highlighting.
 - Studio opens the library manager from its installed, checked-out, or embedded catalog snapshot without network access. Caravan is now listed as a workspace-only local source; Studio/CLI install it from a checkout or bundled payload with SHA-256 verification, making it testable without publishing private files. Refresh and remote `standard`/`audio` downloads still require public source access or future authentication.
 - Local checks for the new library lock format pass: deterministic dependency ordering, version mismatch rejection, checksum verification, atomic lock round-trip, CLI generation, and offline verification. A locked install verifies every downloaded file before replacing it.
-- Source manifests use Cargo SemVer **0.3.0** and the CLI, Studio, installer, and Windows archive display **v.0.3.0**. The hosted Windows workflow has not run for this uncommitted candidate; it has not been tagged or published.
-- Latest Windows local checks: all four crate suites pass (107 tests total), including Runtime and Studio local mock-server tests when loopback access is enabled; formatting and strict Clippy pass across all crates; release builds succeed for Runtime, Studio, and installer; generated `Camel.lock` matches byte-for-byte. The v.0.3.0 Windows bundle verifies all 94 manifest hashes and passes two install/upgrade runs. The hosted Windows workflow remains unrun for this uncommitted candidate.
+- Source manifests use Cargo SemVer **0.3.0** and the CLI, Studio, installer, and Windows archive display **v.0.3.0**. The subsequent candidate commits are tracked in the [R00 handoff](docs/production/R00-stabilization.md); no new release has been published.
+- Latest Windows local checks: all four crate suites pass (107 tests total), including Runtime and Studio local mock-server tests when loopback access is enabled; formatting and strict Clippy pass across all crates; release builds succeed for Runtime, Studio, and installer; generated `Camel.lock` matches byte-for-byte. The v.0.3.0 Windows bundle verifies all 94 manifest hashes and passes two install/upgrade runs. These are historical local results, not the current hosted acceptance receipt.
 
 ## v.0.3.0 stress harness
 

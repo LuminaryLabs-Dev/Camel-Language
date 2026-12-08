@@ -1,7 +1,15 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod build_identity {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../build-support/identity.rs"
+    ));
+}
+
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    build_identity::handle_build_info(&args);
     if args.first().is_some_and(|a| a == "--worker") {
         std::process::exit(camel_studio::worker::main(&args[1..]));
     }

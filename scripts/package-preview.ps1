@@ -16,7 +16,12 @@ $architecture = $Matches[1]
 $platform = if ($Target.Contains('windows')) { 'windows' } elseif ($Target.Contains('darwin')) { 'macos' } else { 'linux' }
 $extension = if ($platform -eq 'windows') { '.exe' } else { '' }
 $setupName = if ($platform -eq 'windows') { 'Camel-Setup.exe' } else { 'camel-setup' }
-$version = 'v.0.3.0'
+if ($Target -ne $hostTarget) {
+    throw 'Verified candidate packaging requires a native target so every executable can be inspected.'
+}
+$semanticVersion = & python -B (Join-Path $repositoryRoot 'scripts/verify-build.py') version
+if ($LASTEXITCODE -ne 0 -or -not $semanticVersion) { throw 'Could not verify first-party package versions.' }
+$version = "v.$semanticVersion"
 if (-not $Output) {
     $studioSuffix = if ($IncludeStudio) { '-studio' } else { '' }
     $Output = "Camel/dist/Camel-$version-$platform-$architecture$studioSuffix-setup.zip"
@@ -33,16 +38,26 @@ function Get-BinaryPath([string]$crate, [string]$binary) {
 }
 
 $files = [Collections.Generic.List[object]]::new()
-foreach ($relative in @('README.md', 'LICENSE', '.gitignore', 'runtime/Cargo.toml', 'runtime/Cargo.lock', 'runtime/README.md', 'packages/README.md', 'packages/camel-library-manager/Cargo.toml', 'packages/camel-library-manager/Cargo.lock', 'packages/camel-library-manager/README.md', 'packages/camel-library-manager/LICENSE', 'installer/Cargo.toml', 'installer/Cargo.lock', 'installer/README.md', '.github/workflows/distribution.yml', 'scripts/package-preview.ps1', 'scripts/install.sh')) {
-    $files.Add(@{ Source = Join-Path $repositoryRoot $relative; Entry = $relative })
-}
-foreach ($relativeDirectory in @('runtime/src', 'runtime/tests', 'packages/camel-library-manager/src', 'installer/src', 'libraries', 'docs', 'conformance', 'Camel/examples', 'examples')) {
-    foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repositoryRoot $relativeDirectory) -File -Recurse) {
-        $entry = [IO.Path]::GetRelativePath($repositoryRoot, $file.FullName).Replace('\', '/')
-        $files.Add(@{ Source = $file.FullName; Entry = $entry })
+function Add-TrackedFiles([string[]]$Paths) {
+    $tracked = & git -C $repositoryRoot -c core.quotepath=false ls-files -- @Paths
+    if ($LASTEXITCODE -ne 0) { throw 'Could not enumerate tracked distribution sources.' }
+    foreach ($relative in $tracked) {
+        $files.Add(@{ Source = Join-Path $repositoryRoot $relative; Entry = $relative })
     }
 }
-$files.Add(@{ Source = Join-Path $repositoryRoot 'Camel/docs/AUDIO_NOTE_SUMMARIZER.md'; Entry = 'Camel/docs/AUDIO_NOTE_SUMMARIZER.md' })
+# Package current tracked sources only; never sweep ignored or stale local output.
+Add-TrackedFiles -Paths @(
+    'README.md', 'LICENSE', '.gitignore', '.gitattributes', 'rust-toolchain.toml',
+    'build-support', 'runtime/Cargo.toml', 'runtime/Cargo.lock', 'runtime/build.rs',
+    'runtime/README.md', 'runtime/src', 'runtime/tests', 'packages/README.md',
+    'packages/camel-library-manager', 'installer/Cargo.toml', 'installer/Cargo.lock',
+    'installer/build.rs', 'installer/README.md', 'installer/src', 'libraries',
+    'studio/Cargo.toml', 'studio/Cargo.lock', 'docs', 'conformance',
+    'Camel/examples', 'examples', 'Camel/docs/AUDIO_NOTE_SUMMARIZER.md',
+    '.github/workflows', 'scripts/package-preview.ps1', 'scripts/install.sh',
+    'scripts/set-build-context.ps1', 'scripts/verify-build.py', 'scripts/tests',
+    'scripts/stress-camel-0.3.ps1'
+)
 foreach ($binary in @('camel', 'camel-audio-runtime')) {
     $files.Add(@{ Source = Get-BinaryPath 'runtime' $binary; Entry = "bin/$binary$extension" })
 }
@@ -52,13 +67,7 @@ if ($platform -ne 'windows') {
     $files.Add(@{ Source = Join-Path $repositoryRoot 'scripts/install.sh'; Entry = $launcher })
 }
 if ($IncludeStudio) {
-    foreach ($relative in @('studio/Cargo.toml', 'studio/Cargo.lock', 'studio/README.md')) { $files.Add(@{ Source = Join-Path $repositoryRoot $relative; Entry = $relative }) }
-    foreach ($relativeDirectory in @('studio/src', 'studio/tests')) {
-        foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repositoryRoot $relativeDirectory) -File -Recurse) {
-            $entry = [IO.Path]::GetRelativePath($repositoryRoot, $file.FullName).Replace('\', '/')
-            $files.Add(@{ Source = $file.FullName; Entry = $entry })
-        }
-    }
+    Add-TrackedFiles -Paths @('studio/build.rs', 'studio/README.md', 'studio/src', 'studio/tests')
     $files.Add(@{ Source = Get-BinaryPath 'studio' 'camel-studio'; Entry = "bin/camel-studio$extension" })
 }
 foreach ($file in $files) {
@@ -68,7 +77,24 @@ $parent = Split-Path -Parent $destination
 New-Item -ItemType Directory -Path $parent -Force | Out-Null
 $temporary = Join-Path $parent ([IO.Path]::GetRandomFileName() + '.zip')
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+$receiptPath = [IO.Path]::GetTempFileName()
 try {
+    $receiptArguments = @((Join-Path $repositoryRoot 'scripts/verify-build.py'), 'receipt', '--target', $Target, '--output', $receiptPath)
+    foreach ($file in $files) {
+        if ($file.Entry.StartsWith('bin/') -or $file.Entry -eq $setupName) {
+            $component = if ($file.Entry -eq $setupName) { 'camel-setup' } else { [IO.Path]::GetFileNameWithoutExtension($file.Entry) }
+            $receiptArguments += @('--binary', $file.Source, $file.Entry, $component)
+        }
+    }
+    & python -B @receiptArguments
+    if ($LASTEXITCODE -ne 0) { throw 'Candidate build identity verification failed.' }
+    $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
+    if ($receipt.version -ne $semanticVersion) { throw 'Build receipt version mismatch.' }
+    $expectedHashes = @{}
+    foreach ($binary in $receipt.binaries) { $expectedHashes[$binary.path] = $binary.sha256 }
+    foreach ($pin in $receipt.pins) { $expectedHashes[$pin.path] = $pin.sha256 }
+    foreach ($lock in $receipt.locks.PSObject.Properties) { $expectedHashes[$lock.Name] = $lock.Value }
+    $files.Add(@{ Source = $receiptPath; Entry = 'BUILD_RECEIPT.json' })
     $archive = [IO.Compression.ZipFile]::Open($temporary, [IO.Compression.ZipArchiveMode]::Create)
     try {
         $manifest = @()
@@ -79,8 +105,11 @@ try {
                 $entry.ExternalAttributes = 33261 -shl 16
             }
             $record = @{ path = $file.Entry; sha256 = (Get-FileHash -LiteralPath $file.Source -Algorithm SHA256).Hash.ToLowerInvariant() }
+            if ($expectedHashes.ContainsKey($file.Entry) -and $record.sha256 -ne $expectedHashes[$file.Entry]) {
+                throw "Verified file changed before packaging: $($file.Entry)"
+            }
             $manifest += $record
-            if ($file.Entry.StartsWith('bin/') -or $file.Entry.StartsWith('docs/') -or $file.Entry.StartsWith('libraries/') -or $file.Entry.StartsWith('Camel/examples/') -or $file.Entry.StartsWith('examples/') -or $file.Entry -in @('README.md', 'LICENSE', 'installer/README.md', 'packages/README.md', 'packages/camel-library-manager/README.md')) { $payload += $record }
+            if ($file.Entry.StartsWith('bin/') -or $file.Entry.StartsWith('docs/') -or $file.Entry.StartsWith('libraries/') -or $file.Entry.StartsWith('Camel/examples/') -or $file.Entry.StartsWith('examples/') -or $file.Entry -in @('BUILD_RECEIPT.json', 'README.md', 'LICENSE', 'installer/README.md', 'packages/README.md', 'packages/camel-library-manager/README.md')) { $payload += $record }
         }
         $installerManifest = @{ formatVersion = 1; version = $version; os = $platform; arch = $architecture; files = $payload }
         foreach ($generated in @(@{ Name = 'BUNDLE_MANIFEST.json'; Value = $manifest }, @{ Name = 'INSTALLER_BUNDLE.json'; Value = $installerManifest })) {
@@ -93,6 +122,8 @@ try {
 } catch {
     if (Test-Path -LiteralPath $temporary -PathType Leaf) { Remove-Item -LiteralPath $temporary -Force }
     throw
+} finally {
+    Remove-Item -LiteralPath $receiptPath -Force -ErrorAction SilentlyContinue
 }
 Write-Output "Created $destination"
 Write-Output (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash

@@ -83,7 +83,7 @@ pub fn install(bundle: &Bundle, request: &Request, progress: impl Fn(&str)) -> R
             .path()
             .join(format!("bin/camel{}", std::env::consts::EXE_SUFFIX)),
     )?;
-    if !version.starts_with(&format!("Camel {}", bundle.manifest.version)) {
+    if version != format!("Camel {}", bundle.manifest.version) {
         return Err(format!(
             "The executable reports '{version}', but the bundle version is {}.",
             bundle.manifest.version

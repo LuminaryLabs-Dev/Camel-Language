@@ -1,9 +1,9 @@
 name: Camel library manager
 on:
   push:
-    paths: [".gitattributes", "packages/camel-library-manager/**", "libraries/**", ".github/workflows/library-manager.yml"]
+    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "packages/camel-library-manager/**", "libraries/**", ".github/workflows/library-manager.yml"]
   pull_request:
-    paths: [".gitattributes", "packages/camel-library-manager/**", "libraries/**", ".github/workflows/library-manager.yml"]
+    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "packages/camel-library-manager/**", "libraries/**", ".github/workflows/library-manager.yml"]
   workflow_dispatch:
 jobs:
   package:
@@ -15,9 +15,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Exercise CRLF checkout policy on byte-pinned sources
         run: git -c core.autocrlf=true checkout-index --force -- libraries/Camel.lock libraries/audio/note_summarizer.camel libraries/caravan/caravan.camel libraries/standard/core.camel
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Select pinned Rust and bind build to clean checkout
+        shell: pwsh
+        run: ./scripts/set-build-context.ps1 -InstallToolchain
       - run: cargo fmt --manifest-path packages/camel-library-manager/Cargo.toml --check
       - run: cargo clippy --manifest-path packages/camel-library-manager/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo test --manifest-path packages/camel-library-manager/Cargo.toml --locked

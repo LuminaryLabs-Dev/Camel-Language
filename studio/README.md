@@ -69,13 +69,15 @@ Console retention is 2,000 lines (each displayed line capped at 16,384 character
 ## Verify and package
 
 ```powershell
+./scripts/set-build-context.ps1 -InstallToolchain
 cargo fmt --manifest-path .\studio\Cargo.toml --check
 cargo clippy --manifest-path .\studio\Cargo.toml --locked --all-targets -- -D warnings
 cargo test --manifest-path .\studio\Cargo.toml --locked
 cargo test --manifest-path .\runtime\Cargo.toml --locked
 cargo build --release --manifest-path .\runtime\Cargo.toml --locked
 cargo build --release --manifest-path .\studio\Cargo.toml --locked
-pwsh .\scripts\package-preview.ps1 -IncludeStudio
+cargo build --release --manifest-path .\installer\Cargo.toml --locked
+.\scripts\package-preview.ps1 -IncludeStudio
 ```
 
 This creates a new `Camel/dist/Camel-v.0.3.0-windows-x86_64-studio-setup.zip`, preserving older archives. The current v.0.3.0 distribution target is Windows.

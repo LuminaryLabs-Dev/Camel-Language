@@ -5,3 +5,10 @@
 # Keep those bytes identical on Windows and Unix, including autocrlf checkouts.
 /libraries/Camel.lock text eol=lf
 /libraries/**/*.camel text eol=lf
+
+# Reproducible native-build dependency metadata.
+/runtime/Cargo.lock text eol=lf
+/studio/Cargo.lock text eol=lf
+/installer/Cargo.lock text eol=lf
+/packages/camel-library-manager/Cargo.lock text eol=lf
+/rust-toolchain.toml text eol=lf
