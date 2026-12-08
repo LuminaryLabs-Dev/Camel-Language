@@ -105,10 +105,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let args = program.parse_arguments(&options.entry, &options.args)?;
-    if options.durable && (options.checkpoint.is_some() || options.resume.is_some()
-        || options.record_cassette.is_some() || options.replay_cassette.is_some() || options.evaluation_report.is_some())
+    if options.durable
+        && (options.checkpoint.is_some()
+            || options.resume.is_some()
+            || options.record_cassette.is_some()
+            || options.replay_cassette.is_some()
+            || options.evaluation_report.is_some())
     {
-        return Err("durable execution cannot be combined with legacy checkpoint/cassette/report options".into());
+        return Err(
+            "durable execution cannot be combined with legacy checkpoint/cassette/report options"
+                .into(),
+        );
     }
     if options.record_cassette.is_some() && options.replay_cassette.is_some() {
         return Err("--record-cassette and --replay-cassette are mutually exclusive".into());
@@ -161,7 +168,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         ..Limits::default()
     };
     if options.durable {
-        let database = options.kernel_db.as_ref().ok_or("--durable requires an explicit --kernel-db path")?;
+        let database = options
+            .kernel_db
+            .as_ref()
+            .ok_or("--durable requires an explicit --kernel-db path")?;
         let store = DurableStore::open(database)?;
         let engine = Engine::new(program, host).with_limits(limits);
         let spec = engine.durable_spec(&options.entry, &args, options.durable_policy.clone())?;
@@ -174,7 +184,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", serde_json::to_string_pretty(&store.inspect(&id)?)?);
             return Ok(());
         }
-        let outcome = engine.run_durable(&store, &id, &options.entry, args, options.durable_policy, options.suspend_ms)?;
+        let outcome = engine.run_durable(
+            &store,
+            &id,
+            &options.entry,
+            args,
+            options.durable_policy,
+            options.suspend_ms,
+        )?;
         if outcome.execution.is_none() {
             println!("{}", serde_json::to_string_pretty(&outcome.job)?);
         } else if options.json {
@@ -316,7 +333,9 @@ fn kernel_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 
 fn durable_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let usage = "Usage: camel jobs <database> list [limit] | inspect <job-id> | events <job-id> [after] | effects <job-id> | recover <job-id> | cancel <job-id> | result <job-id> | reconcile <job-id> <effect-key> --not-executed --old-worker-stopped | reconcile <job-id> <effect-key> --completed <json-file> --old-worker-stopped";
-    let [database, command, rest @ ..] = args else { return Err(usage.into()); };
+    let [database, command, rest @ ..] = args else {
+        return Err(usage.into());
+    };
     if !Path::new(database).is_file() {
         return Err("durable database does not exist".into());
     }
@@ -326,21 +345,37 @@ fn durable_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ("list", [limit]) => serde_json::to_value(store.list(limit.parse()?)?)?,
         ("inspect", [id]) => serde_json::to_value(store.inspect(&id.parse()?)?)?,
         ("events", [id]) => serde_json::to_value(store.events(&id.parse()?, 0, 1000)?)?,
-        ("events", [id, after]) => serde_json::to_value(store.events(&id.parse()?, after.parse()?, 1000)?)?,
+        ("events", [id, after]) => {
+            serde_json::to_value(store.events(&id.parse()?, after.parse()?, 1000)?)?
+        }
         ("effects", [id]) => serde_json::to_value(store.effects(&id.parse()?)?)?,
         ("recover", [id]) => serde_json::to_value(store.recover(&id.parse()?)?)?,
         ("cancel", [id]) => serde_json::to_value(store.request_cancel(&id.parse()?)?)?,
         ("result", [id]) => store.result(&id.parse()?)?,
-        ("reconcile", [id, key, decision, confirmation]) if decision == "--not-executed" && confirmation == "--old-worker-stopped" => {
-            serde_json::to_value(store.reconcile(&id.parse()?, key, Reconciliation::NotExecuted, true)?)?
+        ("reconcile", [id, key, decision, confirmation])
+            if decision == "--not-executed" && confirmation == "--old-worker-stopped" =>
+        {
+            serde_json::to_value(store.reconcile(
+                &id.parse()?,
+                key,
+                Reconciliation::NotExecuted,
+                true,
+            )?)?
         }
-        ("reconcile", [id, key, decision, path, confirmation]) if decision == "--completed" && confirmation == "--old-worker-stopped" => {
+        ("reconcile", [id, key, decision, path, confirmation])
+            if decision == "--completed" && confirmation == "--old-worker-stopped" =>
+        {
             let file = std::fs::File::open(path)?;
             if file.metadata()?.len() > 16 * 1024 * 1024 {
                 return Err("reconciliation input exceeds 16 MiB".into());
             }
             let result = serde_json::from_reader(file)?;
-            serde_json::to_value(store.reconcile(&id.parse()?, key, Reconciliation::Completed(result), true)?)?
+            serde_json::to_value(store.reconcile(
+                &id.parse()?,
+                key,
+                Reconciliation::Completed(result),
+                true,
+            )?)?
         }
         _ => return Err(usage.into()),
     };
@@ -648,7 +683,10 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             "--trace" => o.trace = true,
             "--capture-result" => o.capture_result = true,
             "--durable" => o.durable = true,
-            "--enqueue" => { o.durable = true; o.enqueue = true; },
+            "--enqueue" => {
+                o.durable = true;
+                o.enqueue = true;
+            }
             "--lm" => {}
             "--until-enter" => o.seconds = Some(None),
             "--workflow"
@@ -723,11 +761,36 @@ fn options(args: Vec<String>) -> Result<Options, String> {
                     "--replay-cassette" => o.replay_cassette = Some(PathBuf::from(value)),
                     "--evaluation-report" => o.evaluation_report = Some(PathBuf::from(value)),
                     "--kernel-db" => o.kernel_db = Some(PathBuf::from(value)),
-                    "--resume-job" => { o.durable = true; o.resume_job = Some(value.parse().map_err(|_| "invalid durable job ID")?); },
-                    "--suspend-ms" => { o.durable = true; o.suspend_ms = Some(value.parse().map_err(|_| "--suspend-ms requires milliseconds")?); },
-                    "--lease-ms" => { o.durable = true; o.durable_policy.lease_ms = value.parse().map_err(|_| "--lease-ms requires milliseconds")?; },
-                    "--max-attempts" => { o.durable = true; o.durable_policy.max_attempts = value.parse().map_err(|_| "--max-attempts requires a positive integer")?; },
-                    "--retry-delay-ms" => { o.durable = true; o.durable_policy.retry_delay_ms = value.parse().map_err(|_| "--retry-delay-ms requires milliseconds")?; },
+                    "--resume-job" => {
+                        o.durable = true;
+                        o.resume_job = Some(value.parse().map_err(|_| "invalid durable job ID")?);
+                    }
+                    "--suspend-ms" => {
+                        o.durable = true;
+                        o.suspend_ms = Some(
+                            value
+                                .parse()
+                                .map_err(|_| "--suspend-ms requires milliseconds")?,
+                        );
+                    }
+                    "--lease-ms" => {
+                        o.durable = true;
+                        o.durable_policy.lease_ms = value
+                            .parse()
+                            .map_err(|_| "--lease-ms requires milliseconds")?;
+                    }
+                    "--max-attempts" => {
+                        o.durable = true;
+                        o.durable_policy.max_attempts = value
+                            .parse()
+                            .map_err(|_| "--max-attempts requires a positive integer")?;
+                    }
+                    "--retry-delay-ms" => {
+                        o.durable = true;
+                        o.durable_policy.retry_delay_ms = value
+                            .parse()
+                            .map_err(|_| "--retry-delay-ms requires milliseconds")?;
+                    }
                     _ => unreachable!(),
                 }
             }

@@ -13,6 +13,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+type StoredEffect = (String, String, bool, String, Option<String>, Option<String>);
+
 const MAX_PAYLOAD: usize = 16 * 1024 * 1024;
 pub const DURABLE_VERSION: u32 = 1;
 
@@ -31,7 +33,10 @@ pub fn digest(bytes: &[u8]) -> String {
 fn payload(value: &impl Serialize) -> KernelResult<(String, String)> {
     let encoded = json(value)?;
     if encoded.len() > MAX_PAYLOAD {
-        return Err(err(ErrorClass::SensitivePayload, "durable payload exceeds 16 MiB"));
+        return Err(err(
+            ErrorClass::SensitivePayload,
+            "durable payload exceeds 16 MiB",
+        ));
     }
     let hash = digest(encoded.as_bytes());
     Ok((encoded, hash))
@@ -39,7 +44,10 @@ fn payload(value: &impl Serialize) -> KernelResult<(String, String)> {
 
 fn verified<T: serde::de::DeserializeOwned>(encoded: &str, hash: &str) -> KernelResult<T> {
     if digest(encoded.as_bytes()) != hash {
-        return Err(err(ErrorClass::Persistence, "durable payload digest mismatch"));
+        return Err(err(
+            ErrorClass::Persistence,
+            "durable payload digest mismatch",
+        ));
     }
     decode(encoded)
 }
@@ -70,7 +78,10 @@ impl DurablePolicy {
             || self.retry_delay_ms > 86_400_000
             || !(100..=604_800_000).contains(&self.wall_timeout_ms)
         {
-            return Err(err(ErrorClass::InvalidInput, "invalid durable retry/lease/deadline policy"));
+            return Err(err(
+                ErrorClass::InvalidInput,
+                "invalid durable retry/lease/deadline policy",
+            ));
         }
         Ok(())
     }
@@ -92,9 +103,15 @@ pub struct DurableSpec {
 impl DurableSpec {
     fn validate(&self) -> KernelResult<()> {
         self.policy.validate()?;
-        for hash in [&self.source_digest, &self.invocation_digest, &self.configuration_digest] {
+        for hash in [
+            &self.source_digest,
+            &self.invocation_digest,
+            &self.configuration_digest,
+        ] {
             if hash.len() != 64
-                || !hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                || !hash
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
             {
                 return Err(err(ErrorClass::InvalidInput, "invalid durable fingerprint"));
             }
@@ -104,7 +121,10 @@ impl DurableSpec {
                 .into_iter()
                 .any(|limit| limit == 0 || limit > i64::MAX as u64)
         {
-            return Err(err(ErrorClass::InvalidInput, "invalid durable version or budgets"));
+            return Err(err(
+                ErrorClass::InvalidInput,
+                "invalid durable version or budgets",
+            ));
         }
         Ok(())
     }
@@ -218,7 +238,9 @@ pub struct DurableStore {
 
 impl DurableStore {
     pub fn open(path: impl AsRef<Path>) -> KernelResult<Self> {
-        Ok(Self { store: Store::open(path)? })
+        Ok(Self {
+            store: Store::open(path)?,
+        })
     }
 
     pub fn from_store(store: Store) -> Self {
@@ -253,9 +275,14 @@ impl DurableStore {
     pub fn list(&self, limit: u32) -> KernelResult<Vec<JobRecord>> {
         page_size(limit)?;
         let conn = self.store.lock()?;
-        let mut stmt = conn.prepare("SELECT id FROM durable_jobs ORDER BY created_ms DESC,id DESC LIMIT ?1").map_err(db)?;
-        let ids = stmt.query_map([limit], |row| row.get::<_, String>(0)).map_err(db)?;
-        ids.map(|id| read_job(&conn, &id.map_err(db)?.parse()?)).collect()
+        let mut stmt = conn
+            .prepare("SELECT id FROM durable_jobs ORDER BY created_ms DESC,id DESC LIMIT ?1")
+            .map_err(db)?;
+        let ids = stmt
+            .query_map([limit], |row| row.get::<_, String>(0))
+            .map_err(db)?;
+        ids.map(|id| read_job(&conn, &id.map_err(db)?.parse()?))
+            .collect()
     }
 
     pub fn events(&self, id: &JobId, after: u64, limit: u32) -> KernelResult<Vec<JobEvent>> {
@@ -263,21 +290,44 @@ impl DurableStore {
         let conn = self.store.lock()?;
         read_job(&conn, id)?;
         let mut stmt = conn.prepare("SELECT sequence,timestamp_ms,event_json FROM durable_events WHERE job_id=?1 AND sequence>?2 ORDER BY sequence LIMIT ?3").map_err(db)?;
-        let rows = stmt.query_map(params![id.as_str(), after, limit], |row| Ok((row.get::<_, u64>(0)?, row.get::<_, u64>(1)?, row.get::<_, String>(2)?))).map_err(db)?;
+        let rows = stmt
+            .query_map(params![id.as_str(), after, limit], |row| {
+                Ok((
+                    row.get::<_, u64>(0)?,
+                    row.get::<_, u64>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(db)?;
         rows.map(|row| {
             let (sequence, timestamp_ms, data) = row.map_err(db)?;
-            Ok(JobEvent { sequence, timestamp_ms, data: decode(&data)? })
-        }).collect()
+            Ok(JobEvent {
+                sequence,
+                timestamp_ms,
+                data: decode(&data)?,
+            })
+        })
+        .collect()
     }
 
     pub fn effects(&self, id: &JobId) -> KernelResult<Vec<EffectRecord>> {
         let conn = self.store.lock()?;
         read_job(&conn, id)?;
         let mut stmt = conn.prepare("SELECT effect_key,segment,kind,request_digest,repeatable,state,owner_generation,receipt_digest FROM durable_effects WHERE job_id=?1 ORDER BY segment,effect_key").map_err(db)?;
-        let rows = stmt.query_map([id.as_str()], |row| Ok(EffectRecord {
-            key: row.get(0)?, segment: row.get(1)?, kind: row.get(2)?, request_digest: row.get(3)?,
-            repeatable: row.get(4)?, state: row.get(5)?, owner_generation: row.get(6)?, receipt_digest: row.get(7)?,
-        })).map_err(db)?;
+        let rows = stmt
+            .query_map([id.as_str()], |row| {
+                Ok(EffectRecord {
+                    key: row.get(0)?,
+                    segment: row.get(1)?,
+                    kind: row.get(2)?,
+                    request_digest: row.get(3)?,
+                    repeatable: row.get(4)?,
+                    state: row.get(5)?,
+                    owner_generation: row.get(6)?,
+                    receipt_digest: row.get(7)?,
+                })
+            })
+            .map_err(db)?;
         rows.map(|row| row.map_err(db)).collect()
     }
 
@@ -285,12 +335,18 @@ impl DurableStore {
         let conn = self.store.lock()?;
         let job = read_job(&conn, id)?;
         if job.status != JobStatus::Succeeded {
-            return Err(err(ErrorClass::InvalidTransition, "job has no committed result"));
+            return Err(err(
+                ErrorClass::InvalidTransition,
+                "job has no committed result",
+            ));
         }
-        let (data, hash): (String, String) = conn.query_row(
-            "SELECT result_json,result_digest FROM durable_jobs WHERE id=?1",
-            [id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)),
-        ).map_err(db)?;
+        let (data, hash): (String, String) = conn
+            .query_row(
+                "SELECT result_json,result_digest FROM durable_jobs WHERE id=?1",
+                [id.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(db)?;
         verified(&data, &hash)
     }
 
@@ -308,7 +364,10 @@ impl DurableStore {
         spec.validate()?;
         // Reject source/configuration/argument drift before changing job state.
         if &self.inspect(id)?.spec != spec {
-            return Err(err(ErrorClass::Conflict, "durable source, invocation, configuration or policy changed"));
+            return Err(err(
+                ErrorClass::Conflict,
+                "durable source, invocation, configuration or policy changed",
+            ));
         }
         self.recover(id)?;
         let (job, token) = self.store.write(|tx| {
@@ -355,11 +414,21 @@ impl DurableStore {
                 return Ok(job);
             }
             if !job.cancel_requested {
-                tx.execute("UPDATE durable_jobs SET cancel_requested=1 WHERE id=?1", [id.as_str()]).map_err(db)?;
+                tx.execute(
+                    "UPDATE durable_jobs SET cancel_requested=1 WHERE id=?1",
+                    [id.as_str()],
+                )
+                .map_err(db)?;
                 journal(tx, id, j!({"event":"cancel_requested"}))?;
             }
             if matches!(job.status, JobStatus::Queued | JobStatus::Suspended) {
-                set_status(tx, id, JobStatus::Cancelled, now_ms(), Some(ErrorClass::Cancelled))?;
+                set_status(
+                    tx,
+                    id,
+                    JobStatus::Cancelled,
+                    now_ms(),
+                    Some(ErrorClass::Cancelled),
+                )?;
             }
             read_job(tx, id)
         })
@@ -369,10 +438,17 @@ impl DurableStore {
     /// must establish that the former worker is stopped and the stated remote
     /// outcome is correct. No live lease can be reconciled.
     pub fn reconcile(
-        &self, id: &JobId, key: &str, resolution: Reconciliation, old_worker_stopped: bool,
+        &self,
+        id: &JobId,
+        key: &str,
+        resolution: Reconciliation,
+        old_worker_stopped: bool,
     ) -> KernelResult<JobRecord> {
         if !old_worker_stopped {
-            return Err(err(ErrorClass::InvalidInput, "confirm the former worker is stopped before reconciliation"));
+            return Err(err(
+                ErrorClass::InvalidInput,
+                "confirm the former worker is stopped before reconciliation",
+            ));
         }
         self.store.write(|tx| {
             enabled(tx)?;
@@ -419,9 +495,18 @@ fn page_size(limit: u32) -> KernelResult<()> {
 }
 
 fn enabled(conn: &Connection) -> KernelResult<()> {
-    let enabled: bool = conn.query_row("SELECT execution_enabled FROM durable_meta WHERE id=1", [], |row| row.get(0)).map_err(db)?;
+    let enabled: bool = conn
+        .query_row(
+            "SELECT execution_enabled FROM durable_meta WHERE id=1",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db)?;
     if !enabled {
-        return Err(err(ErrorClass::Conflict, "snapshot is inspection-only for durable jobs; do not run a copied effect ledger"));
+        return Err(err(
+            ErrorClass::Conflict,
+            "snapshot is inspection-only for durable jobs; do not run a copied effect ledger",
+        ));
     }
     Ok(())
 }
@@ -438,18 +523,45 @@ fn read_job(conn: &Connection, id: &JobId) -> KernelResult<JobRecord> {
         )),
     ).optional().map_err(db)?.ok_or_else(|| err(ErrorClass::NotFound, "durable job not found"))?;
     Ok(JobRecord {
-        id: id.clone(), status: JobStatus::parse(&record.0)?, spec: decode(&record.1)?,
-        created_ms: record.2, deadline_ms: record.3, available_ms: record.4, cancel_requested: record.5,
-        generation: record.6, lease_until_ms: record.7, attempt_run_id: record.8.as_deref().map(str::parse).transpose()?,
-        steps_used: record.9, tasks_used: record.10, tools_used: record.11, tokens_used: record.12,
-        segment: record.13, checkpoint_digest: record.14, result_digest: record.15, last_sequence: record.16,
+        id: id.clone(),
+        status: JobStatus::parse(&record.0)?,
+        spec: decode(&record.1)?,
+        created_ms: record.2,
+        deadline_ms: record.3,
+        available_ms: record.4,
+        cancel_requested: record.5,
+        generation: record.6,
+        lease_until_ms: record.7,
+        attempt_run_id: record.8.as_deref().map(str::parse).transpose()?,
+        steps_used: record.9,
+        tasks_used: record.10,
+        tools_used: record.11,
+        tokens_used: record.12,
+        segment: record.13,
+        checkpoint_digest: record.14,
+        result_digest: record.15,
+        last_sequence: record.16,
     })
 }
 
 fn journal(tx: &Transaction<'_>, id: &JobId, data: Json) -> KernelResult<()> {
-    let next: u64 = tx.query_row("SELECT last_sequence+1 FROM durable_jobs WHERE id=?1", [id.as_str()], |row| row.get(0)).map_err(db)?;
-    tx.execute("INSERT INTO durable_events VALUES(?1,?2,?3,?4)", params![id.as_str(), next, now_ms(), json(&data)?]).map_err(db)?;
-    tx.execute("UPDATE durable_jobs SET last_sequence=?2 WHERE id=?1", params![id.as_str(), next]).map_err(db)?;
+    let next: u64 = tx
+        .query_row(
+            "SELECT last_sequence+1 FROM durable_jobs WHERE id=?1",
+            [id.as_str()],
+            |row| row.get(0),
+        )
+        .map_err(db)?;
+    tx.execute(
+        "INSERT INTO durable_events VALUES(?1,?2,?3,?4)",
+        params![id.as_str(), next, now_ms(), json(&data)?],
+    )
+    .map_err(db)?;
+    tx.execute(
+        "UPDATE durable_jobs SET last_sequence=?2 WHERE id=?1",
+        params![id.as_str(), next],
+    )
+    .map_err(db)?;
     Ok(())
 }
 
@@ -464,7 +576,13 @@ fn exhausted(job: &JobRecord) -> bool {
         || job.tokens_used > job.spec.tokens
 }
 
-fn set_status(tx: &Transaction<'_>, id: &JobId, status: JobStatus, available: u64, class: Option<ErrorClass>) -> KernelResult<()> {
+fn set_status(
+    tx: &Transaction<'_>,
+    id: &JobId,
+    status: JobStatus,
+    available: u64,
+    class: Option<ErrorClass>,
+) -> KernelResult<()> {
     tx.execute(
         "UPDATE durable_jobs SET status=?2,available_ms=?3,lease_token=NULL,lease_until_ms=NULL WHERE id=?1",
         params![id.as_str(), status.as_str(), available],
@@ -481,10 +599,19 @@ fn recover_job(tx: &Transaction<'_>, job: JobRecord) -> KernelResult<JobRecord> 
         if let Some(attempt) = &job.attempt_run_id {
             let run = read_run(tx, attempt)?;
             if matches!(run.state, RunState::Running | RunState::CancelRequested) {
-                transition(tx, attempt, RunState::Interrupted, Some(ErrorClass::Execution))?;
+                transition(
+                    tx,
+                    attempt,
+                    RunState::Interrupted,
+                    Some(ErrorClass::Execution),
+                )?;
             }
         }
-        journal(tx, &job.id, j!({"event":"lease_expired","generation":job.generation}))?;
+        journal(
+            tx,
+            &job.id,
+            j!({"event":"lease_expired","generation":job.generation}),
+        )?;
         let status = if uncertain(tx, &job.id)? {
             JobStatus::Blocked
         } else if job.cancel_requested {
@@ -496,10 +623,18 @@ fn recover_job(tx: &Transaction<'_>, job: JobRecord) -> KernelResult<JobRecord> 
         } else {
             JobStatus::Queued
         };
-        let available = job.available_ms.max(now.saturating_add(job.spec.policy.retry_delay_ms));
+        let available = job
+            .available_ms
+            .max(now.saturating_add(job.spec.policy.retry_delay_ms));
         set_status(tx, &job.id, status, available, None)?;
     } else if matches!(job.status, JobStatus::Queued | JobStatus::Suspended) && exhausted(&job) {
-        set_status(tx, &job.id, JobStatus::Failed, now, Some(ErrorClass::Deadline))?;
+        set_status(
+            tx,
+            &job.id,
+            JobStatus::Failed,
+            now,
+            Some(ErrorClass::Deadline),
+        )?;
     }
     read_job(tx, &job.id)
 }
@@ -523,16 +658,31 @@ enum Admission {
 }
 
 impl DurableSession {
-    pub fn id(&self) -> &JobId { &self.id }
-    pub fn spec(&self) -> &DurableSpec { &self.spec }
-    pub fn record(&self) -> KernelResult<JobRecord> { self.store.inspect(&self.id) }
-    pub fn generation(&self) -> u64 { self.generation }
+    pub fn id(&self) -> &JobId {
+        &self.id
+    }
+    pub fn spec(&self) -> &DurableSpec {
+        &self.spec
+    }
+    pub fn record(&self) -> KernelResult<JobRecord> {
+        self.store.inspect(&self.id)
+    }
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
 
     fn fence(&self, conn: &Connection) -> KernelResult<JobRecord> {
         enabled(conn)?;
         let job = read_job(conn, &self.id)?;
-        let token: Option<String> = conn.query_row("SELECT lease_token FROM durable_jobs WHERE id=?1", [self.id.as_str()], |row| row.get(0)).map_err(db)?;
-        if job.status != JobStatus::Running || job.generation != self.generation
+        let token: Option<String> = conn
+            .query_row(
+                "SELECT lease_token FROM durable_jobs WHERE id=?1",
+                [self.id.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(db)?;
+        if job.status != JobStatus::Running
+            || job.generation != self.generation
             || token.as_deref() != Some(self.token.as_str())
             || job.lease_until_ms.is_none_or(|until| now_ms() >= until)
         {
@@ -560,7 +710,14 @@ impl DurableSession {
     pub fn renew(&self) -> KernelResult<bool> {
         self.store.store.write(|tx| {
             let job = self.fence(tx)?;
-            tx.execute("UPDATE durable_jobs SET lease_until_ms=?2 WHERE id=?1", params![self.id.as_str(), now_ms().saturating_add(self.spec.policy.lease_ms)]).map_err(db)?;
+            tx.execute(
+                "UPDATE durable_jobs SET lease_until_ms=?2 WHERE id=?1",
+                params![
+                    self.id.as_str(),
+                    now_ms().saturating_add(self.spec.policy.lease_ms)
+                ],
+            )
+            .map_err(db)?;
             Ok(job.cancel_requested)
         })
     }
@@ -571,8 +728,16 @@ impl DurableSession {
             if job.attempt_run_id.is_some() || read_run(tx, run)?.state != RunState::Running {
                 return Err(err(ErrorClass::Conflict, "invalid durable attempt link"));
             }
-            tx.execute("UPDATE durable_jobs SET attempt_run_id=?2 WHERE id=?1", params![self.id.as_str(), run.as_str()]).map_err(db)?;
-            journal(tx, &self.id, j!({"event":"attempt","run_id":run,"generation":self.generation}))
+            tx.execute(
+                "UPDATE durable_jobs SET attempt_run_id=?2 WHERE id=?1",
+                params![self.id.as_str(), run.as_str()],
+            )
+            .map_err(db)?;
+            journal(
+                tx,
+                &self.id,
+                j!({"event":"attempt","run_id":run,"generation":self.generation}),
+            )
         })
     }
 
@@ -580,11 +745,22 @@ impl DurableSession {
         self.store.store.write(|tx| {
             let job = self.active(tx)?;
             let (used, limit, sql) = match charge {
-                Charge::Step => (job.steps_used, job.spec.steps, "UPDATE durable_jobs SET steps_used=steps_used+1 WHERE id=?1"),
-                Charge::Task => (job.tasks_used, job.spec.tasks, "UPDATE durable_jobs SET tasks_used=tasks_used+1 WHERE id=?1"),
+                Charge::Step => (
+                    job.steps_used,
+                    job.spec.steps,
+                    "UPDATE durable_jobs SET steps_used=steps_used+1 WHERE id=?1",
+                ),
+                Charge::Task => (
+                    job.tasks_used,
+                    job.spec.tasks,
+                    "UPDATE durable_jobs SET tasks_used=tasks_used+1 WHERE id=?1",
+                ),
             };
             if used >= limit {
-                return Err(err(ErrorClass::Budget, "durable execution budget exhausted"));
+                return Err(err(
+                    ErrorClass::Budget,
+                    "durable execution budget exhausted",
+                ));
             }
             tx.execute(sql, [self.id.as_str()]).map_err(db)?;
             Ok(())
@@ -594,10 +770,13 @@ impl DurableSession {
     pub fn checkpoint(&self) -> KernelResult<Option<Json>> {
         let conn = self.store.store.lock()?;
         self.fence(&conn)?;
-        let (data, hash): (Option<String>, Option<String>) = conn.query_row(
-            "SELECT checkpoint_json,checkpoint_digest FROM durable_jobs WHERE id=?1",
-            [self.id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)),
-        ).map_err(db)?;
+        let (data, hash): (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT checkpoint_json,checkpoint_digest FROM durable_jobs WHERE id=?1",
+                [self.id.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(db)?;
         match (data, hash) {
             (Some(data), Some(hash)) => Ok(Some(verified(&data, &hash)?)),
             (None, None) => Ok(None),
@@ -605,7 +784,12 @@ impl DurableSession {
         }
     }
 
-    pub fn commit_checkpoint(&self, next_segment: u64, value: &Json, suspend_ms: Option<u64>) -> KernelResult<()> {
+    pub fn commit_checkpoint(
+        &self,
+        next_segment: u64,
+        value: &Json,
+        suspend_ms: Option<u64>,
+    ) -> KernelResult<()> {
         let (data, hash) = payload(value)?;
         self.store.store.write(|tx| {
             let job = self.active(tx)?;
@@ -626,7 +810,10 @@ impl DurableSession {
             params![self.id.as_str(), from_segment, self.generation], |row| row.get(0),
         ).map_err(db)?;
         if unconsumed {
-            return Err(err(ErrorClass::Conflict, "durable replay diverged or has unconsumed receipts"));
+            return Err(err(
+                ErrorClass::Conflict,
+                "durable replay diverged or has unconsumed receipts",
+            ));
         }
         Ok(())
     }
@@ -635,23 +822,42 @@ impl DurableSession {
     /// repeatable operations may be automatically retried after uncertainty.
     /// Confirmed receipts are immutable and replayed by logical identity.
     pub fn exchange(
-        &self, segment: u64, key: &str, kind: &str, request: &Json, repeatable: bool,
+        &self,
+        segment: u64,
+        key: &str,
+        kind: &str,
+        request: &Json,
+        repeatable: bool,
         action: impl FnOnce(u64) -> std::result::Result<Json, String>,
     ) -> KernelResult<std::result::Result<Json, String>> {
-        if !matches!(kind, "tool" | "model" | "clock" | "audio_load" | "microphone" | "environment")
-            || key.len() > 1024 || !key.bytes().all(|b| b.is_ascii_digit() || b == b'/')
+        if !matches!(
+            kind,
+            "tool" | "model" | "clock" | "audio_load" | "microphone" | "environment"
+        ) || key.len() > 1024
+            || !key.bytes().all(|b| b.is_ascii_digit() || b == b'/')
             || key.is_empty()
         {
-            return Err(err(ErrorClass::InvalidInput, "invalid effect identity or kind"));
+            return Err(err(
+                ErrorClass::InvalidInput,
+                "invalid effect identity or kind",
+            ));
         }
         // Model admissions serialize across parallel tasks to reserve actual
         // remaining tokens; logical request identity excludes the dynamic cap.
         let _model_guard = if kind == "model" {
-            Some(self.model_gate.lock().map_err(|_| err(ErrorClass::Persistence, "model admission lock poisoned"))?)
-        } else { None };
+            Some(
+                self.model_gate
+                    .lock()
+                    .map_err(|_| err(ErrorClass::Persistence, "model admission lock poisoned"))?,
+            )
+        } else {
+            None
+        };
         let mut semantic = request.clone();
         if kind == "model" {
-            if let Some(obj) = semantic.as_object_mut() { obj.remove("max_tokens"); }
+            if let Some(obj) = semantic.as_object_mut() {
+                obj.remove("max_tokens");
+            }
         }
         let (_, request_digest) = payload(&semantic)?;
         let full_key = format!("{segment}/{key}");
@@ -660,7 +866,7 @@ impl DurableSession {
             if segment != job.segment {
                 return Err(err(ErrorClass::Conflict, "effect belongs to a different checkpoint segment"));
             }
-            let previous: Option<(String,String,bool,String,Option<String>,Option<String>)> = tx.query_row(
+            let previous: Option<StoredEffect> = tx.query_row(
                 "SELECT kind,request_digest,repeatable,state,output_json,receipt_digest FROM durable_effects WHERE job_id=?1 AND effect_key=?2",
                 params![self.id.as_str(), full_key],
                 |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?)),
@@ -711,9 +917,14 @@ impl DurableSession {
                 }
                 let receipt = match action(remaining) {
                     Ok(value) => Receipt::Ok(value),
-                    Err(_) if repeatable => Receipt::Error("repeatable durable effect failed".into()),
+                    Err(_) if repeatable => {
+                        Receipt::Error("repeatable durable effect failed".into())
+                    }
                     Err(_) => {
-                        return Err(err(ErrorClass::Execution, "external effect outcome is uncertain; reconcile before retry"));
+                        return Err(err(
+                            ErrorClass::Execution,
+                            "external effect outcome is uncertain; reconcile before retry",
+                        ));
                     }
                 };
                 self.store.store.write(|tx| {
@@ -725,9 +936,15 @@ impl DurableSession {
         };
         let job = self.record()?;
         if job.tokens_used > job.spec.tokens {
-            return Err(err(ErrorClass::Budget, "confirmed provider usage exceeded durable token budget"));
+            return Err(err(
+                ErrorClass::Budget,
+                "confirmed provider usage exceeded durable token budget",
+            ));
         }
-        Ok(match result { Receipt::Ok(value) => Ok(value), Receipt::Error(error) => Err(error) })
+        Ok(match result {
+            Receipt::Ok(value) => Ok(value),
+            Receipt::Error(error) => Err(error),
+        })
     }
 
     pub fn finish(&self, finish: Finish) -> KernelResult<JobRecord> {
@@ -743,24 +960,45 @@ impl DurableSession {
                 match finish {
                     Finish::Success(value) => {
                         if self.verify_consumed(tx, job.segment).is_err() {
-                            set_status(tx, &self.id, JobStatus::Failed, now_ms(), Some(ErrorClass::Conflict))?;
+                            set_status(
+                                tx,
+                                &self.id,
+                                JobStatus::Failed,
+                                now_ms(),
+                                Some(ErrorClass::Conflict),
+                            )?;
                             return read_job(tx, &self.id);
                         }
                         let (result, hash) = match payload(&value) {
                             Ok(value) => value,
                             Err(error) => {
-                                set_status(tx, &self.id, JobStatus::Failed, now_ms(), Some(error.class))?;
+                                set_status(
+                                    tx,
+                                    &self.id,
+                                    JobStatus::Failed,
+                                    now_ms(),
+                                    Some(error.class),
+                                )?;
                                 return read_job(tx, &self.id);
                             }
                         };
-                        tx.execute("UPDATE durable_jobs SET result_json=?2,result_digest=?3 WHERE id=?1", params![self.id.as_str(), result, hash]).map_err(db)?;
+                        tx.execute(
+                            "UPDATE durable_jobs SET result_json=?2,result_digest=?3 WHERE id=?1",
+                            params![self.id.as_str(), result, hash],
+                        )
+                        .map_err(db)?;
                         (JobStatus::Succeeded, None, now_ms())
                     }
-                    Finish::Failed(ErrorClass::Cancelled) => (JobStatus::Cancelled, Some(ErrorClass::Cancelled), now_ms()),
+                    Finish::Failed(ErrorClass::Cancelled) => {
+                        (JobStatus::Cancelled, Some(ErrorClass::Cancelled), now_ms())
+                    }
                     Finish::Failed(class) => (JobStatus::Failed, Some(class), now_ms()),
                     Finish::Suspended => {
                         if job.checkpoint_digest.is_none() {
-                            return Err(err(ErrorClass::InvalidTransition, "cannot suspend without a committed checkpoint"));
+                            return Err(err(
+                                ErrorClass::InvalidTransition,
+                                "cannot suspend without a committed checkpoint",
+                            ));
                         }
                         (JobStatus::Suspended, None, job.available_ms)
                     }
@@ -772,7 +1010,14 @@ impl DurableSession {
     }
 }
 
-fn confirm(tx: &Transaction<'_>, id: &JobId, key: &str, kind: &str, receipt: &Receipt, generation: u64) -> KernelResult<()> {
+fn confirm(
+    tx: &Transaction<'_>,
+    id: &JobId,
+    key: &str,
+    kind: &str,
+    receipt: &Receipt,
+    generation: u64,
+) -> KernelResult<()> {
     let (encoded, hash) = payload(receipt)?;
     let changed = tx.execute(
         "UPDATE durable_effects SET state='confirmed',output_json=?3,receipt_digest=?4,seen_generation=?5 WHERE job_id=?1 AND effect_key=?2 AND state='intent'",
@@ -785,11 +1030,29 @@ fn confirm(tx: &Transaction<'_>, id: &JobId, key: &str, kind: &str, receipt: &Re
         let count = match receipt {
             Receipt::Ok(value) => value.pointer("/usage/total_tokens").and_then(Json::as_u64),
             Receipt::Error(_) => None,
-        }.filter(|n| *n <= i64::MAX as u64).ok_or_else(|| err(ErrorClass::InvalidInput, "model receipt requires actual token usage"))?;
+        }
+        .filter(|n| *n <= i64::MAX as u64)
+        .ok_or_else(|| {
+            err(
+                ErrorClass::InvalidInput,
+                "model receipt requires actual token usage",
+            )
+        })?;
         let job = read_job(tx, id)?;
-        let total = job.tokens_used.checked_add(count).filter(|n| *n <= i64::MAX as u64)
+        let total = job
+            .tokens_used
+            .checked_add(count)
+            .filter(|n| *n <= i64::MAX as u64)
             .ok_or_else(|| err(ErrorClass::Budget, "model usage counter overflow"))?;
-        tx.execute("UPDATE durable_jobs SET tokens_used=?2 WHERE id=?1", params![id.as_str(), total]).map_err(db)?;
+        tx.execute(
+            "UPDATE durable_jobs SET tokens_used=?2 WHERE id=?1",
+            params![id.as_str(), total],
+        )
+        .map_err(db)?;
     }
-    journal(tx, id, j!({"event":"effect_confirmed","key":key,"receipt_digest":hash,"generation":generation}))
+    journal(
+        tx,
+        id,
+        j!({"event":"effect_confirmed","key":key,"receipt_digest":hash,"generation":generation}),
+    )
 }
