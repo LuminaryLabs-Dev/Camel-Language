@@ -1,1 +1,4 @@
-include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../build-support/build.rs"));
+include!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../build-support/build.rs"
+));

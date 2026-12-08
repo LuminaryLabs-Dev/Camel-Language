@@ -11,7 +11,10 @@ use std::{
 };
 
 mod build_identity {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../build-support/identity.rs"));
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../build-support/identity.rs"
+    ));
 }
 
 fn main() {

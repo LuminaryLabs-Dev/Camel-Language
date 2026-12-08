@@ -1,7 +1,10 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod build_identity {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../build-support/identity.rs"));
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../build-support/identity.rs"
+    ));
 }
 mod ui;
 
