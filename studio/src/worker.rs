@@ -1,5 +1,6 @@
 //! The IDE's private, versioned JSON-lines worker protocol. No shell or cargo subprocess.
 use camel_audio_runtime::{
+    kernel::TrackedRun,
     language::{
         CancellationToken, Capability, CompiledProgram, Engine, Error, ExecutionEvent, Host,
         Limits, ModelProvider, ReplayCassette, Site,
@@ -122,7 +123,7 @@ fn execute_inner(
                 }
             });
         }
-        let host = Host {
+        let mut host = Host {
             provider: client,
             agent_models,
             approved_capabilities,
@@ -131,6 +132,17 @@ fn execute_inner(
             cassette,
             ..Host::default()
         };
+        let tracked = TrackedRun::from_environment(&mut host)
+            .map_err(|error| Error::at(&site, error.to_string()))?;
+        if let Some(run) = &tracked {
+            // Existing protocol remains unchanged; the run ID is an ordinary
+            // console event, not a persisted arbitrary string.
+            send(Message::Event {
+                data: ExecutionEvent::Log {
+                    text: format!("Camel run ID: {}", run.id()),
+                },
+            });
+        }
         let mut engine = Engine::new(program, host).with_limits(Limits::default());
         if let Some(path) = &artifacts.checkpoint {
             engine = engine.with_checkpoint_file(path);
@@ -138,7 +150,12 @@ fn execute_inner(
         if let Some(path) = &artifacts.resume {
             engine = engine.resume_from(path);
         }
-        let result = engine.run(entry, args)?;
+        let result = match tracked {
+            Some(run) => run
+                .execute(&engine, entry, args, false)
+                .map_err(|error| Error::at(&site, error.to_string()))??,
+            None => engine.run(entry, args)?,
+        };
         if let Some(path) = &artifacts.evaluation_report {
             let report = serde_json::json!({
                 "format": "camel-evaluation-v1",

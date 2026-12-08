@@ -432,6 +432,8 @@ impl Context {
                     thread::Builder::new()
                         .name("camel-task".into())
                         .spawn(move || {
+                            let mut operation =
+                                Operation::begin(&child.shared.host, "task", "spawn", "", &e.site);
                             let result =
                                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                     child.eval(&e)
@@ -441,6 +443,10 @@ impl Context {
                                     error.fatal = true;
                                     Err(error)
                                 });
+                            operation.success = result.is_ok();
+                            // Finish the operation before notifying the parent, so
+                            // the terminal run event cannot race the task finish.
+                            drop(operation);
                             *state.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
                             state.1.notify_all();
                         })
@@ -770,6 +776,7 @@ impl Context {
         }
     }
     fn save_checkpoint(&self, label: &str, next_statement: usize, site: &Site) -> Result<()> {
+        let mut operation = Operation::begin(&self.shared.host, "checkpoint", label, "", site);
         let path =
             self.shared.checkpoint_path.as_ref().ok_or_else(|| {
                 Error::at(site, "checkpoint statement requires --checkpoint <path>")
@@ -839,6 +846,7 @@ impl Context {
         pending
             .persist(path)
             .map_err(|e| Error::at(site, format!("cannot save checkpoint: {}", e.error)))?;
+        operation.success = true;
         Ok(())
     }
     fn assign(&mut self, target: &Expr, expression: &Expr, op: Option<&str>) -> Result<()> {

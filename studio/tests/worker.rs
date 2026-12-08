@@ -213,3 +213,47 @@ fn drain(runner: &mut Runner) -> (Vec<Update>, bool) {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+#[test]
+fn real_worker_and_cli_share_persistent_kernel_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("tracked.camel");
+    let database = dir.path().join("runs.sqlite");
+    let cancel = dir.path().join("cancel.flag");
+    std::fs::write(&source, "workflow int Main() { return 123; }").unwrap();
+    std::fs::write(&cancel, "0").unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_camel-studio"))
+        .arg("--worker")
+        .arg(&source)
+        .args(["Main", "[]"])
+        .arg(&cancel)
+        .args(["{}", "[]", "{}"])
+        .env("CAMEL_KERNEL_DB", &database)
+        .env("CAMEL_LM_ENDPOINT", "http://127.0.0.1:1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let messages: Vec<Message> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(messages
+        .iter()
+        .any(|message| matches!(message, Message::Result { value } if value == 123)));
+    let store = camel_audio_runtime::kernel::Store::open(&database).unwrap();
+    let records = store.list(10).unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        records[0].state,
+        camel_audio_runtime::kernel::RunState::Succeeded
+    );
+    let events = store.events(&records[0].id, 0, 100).unwrap();
+    assert!(events.complete);
+    assert!(messages.iter().any(|message| matches!(message, Message::Event { data: camel_audio_runtime::language::ExecutionEvent::Log { text } } if text.contains(records[0].id.as_str()))));
+    assert!(!store.artifacts(&records[0].id).unwrap()[0].content_captured);
+}
