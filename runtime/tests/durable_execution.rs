@@ -5,7 +5,7 @@ use camel_audio_runtime::{
             digest, Charge, DurablePolicy, DurableSession, DurableSpec, DurableStore, Finish,
             JobStatus, Reconciliation, DURABLE_VERSION,
         },
-        ErrorClass, JobId, RunState,
+        ErrorClass, JobId, KernelResult, RunState,
     },
     language::{
         Capability, CompiledProgram, Engine, Error, ExecutionEvent, Host, ModelProvider,
@@ -20,7 +20,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     thread,
@@ -33,6 +33,23 @@ fn policy() -> DurablePolicy {
         max_attempts: 5,
         retry_delay_ms: 0,
         wall_timeout_ms: 120_000,
+    }
+}
+
+// Real process-kill tests perform synchronous filesystem/SQLite flushes.
+// Give the live worker enough lease headroom on loaded Windows runners;
+// recovery still waits for the actual persisted lease to expire after kill.
+fn crash_policy() -> DurablePolicy {
+    DurablePolicy {
+        lease_ms: 8_000,
+        ..policy()
+    }
+}
+
+fn crash_spec() -> DurableSpec {
+    DurableSpec {
+        policy: crash_policy(),
+        ..fixture_spec()
     }
 }
 
@@ -80,7 +97,50 @@ fn boundary(
     }
 }
 
+// Keep the fixture's real lease alive while it executes, just as the
+// interpreter's heartbeat does. Never renew from the parent after a kill.
+struct FixtureHeartbeat {
+    stop: Arc<AtomicBool>,
+    worker: Option<thread::JoinHandle<KernelResult<()>>>,
+}
+
+impl FixtureHeartbeat {
+    fn start(session: &DurableSession) -> Self {
+        session.renew().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let signal = stop.clone();
+        let session = session.clone();
+        let worker = thread::spawn(move || {
+            while !signal.load(Ordering::Acquire) {
+                session.renew()?;
+                thread::park_timeout(Duration::from_millis(250));
+            }
+            Ok(())
+        });
+        Self {
+            stop,
+            worker: Some(worker),
+        }
+    }
+
+    fn stop(&mut self) -> KernelResult<()> {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            worker.thread().unpark();
+            worker.join().expect("fixture heartbeat panicked")?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for FixtureHeartbeat {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
 fn execute_segments(session: &DurableSession, root: &Path, target: Option<(u64, u8)>) {
+    let mut heartbeat = FixtureHeartbeat::start(session);
     let start = session.record().unwrap().segment;
     if start != 0 {
         assert_eq!(
@@ -133,6 +193,9 @@ fn execute_segments(session: &DurableSession, root: &Path, target: Option<(u64, 
             .unwrap();
         boundary(session, root, target, segment, 7);
     }
+    // Stop before the terminal transaction: no heartbeat should renew a
+    // completed job, and a heartbeat failure must fail the fixture.
+    heartbeat.stop().unwrap();
     assert_eq!(
         session
             .finish(Finish::Success(json!({"answer": 42})))
@@ -166,7 +229,7 @@ fn crash_fixture_child() {
         .parse()
         .unwrap();
     let store = DurableStore::open(root.join("jobs.sqlite")).unwrap();
-    let session = store.claim(&id, &fixture_spec()).unwrap();
+    let session = store.claim(&id, &crash_spec()).unwrap();
     execute_segments(&session, &root, Some((segment, phase)));
     panic!("fault boundary was not reached");
 }
@@ -215,13 +278,15 @@ fn kill_at_marker(root: &Path, id: &JobId, child_test: &str, target: Option<(u64
 
 fn recover_expired(store: &DurableStore, id: &JobId) -> JobStatus {
     let start = Instant::now();
+    let timeout = Duration::from_millis(store.inspect(id).unwrap().spec.policy.lease_ms)
+        + Duration::from_secs(15);
     loop {
         let job = store.recover(id).unwrap();
         if job.status != JobStatus::Running {
             return job.status;
         }
         assert!(
-            start.elapsed() < Duration::from_secs(10),
+            start.elapsed() < timeout,
             "lease failed to expire"
         );
         thread::sleep(Duration::from_millis(20));
@@ -232,7 +297,7 @@ fn run_crash_case(segment: u64, phase: u8) {
     let root = tempfile::tempdir().unwrap();
     let path = root.path();
     let store = DurableStore::open(path.join("jobs.sqlite")).unwrap();
-    let spec = fixture_spec();
+    let spec = crash_spec();
     let id = store.enqueue(&spec).unwrap().id;
     kill_at_marker(path, &id, "crash_fixture_child", Some((segment, phase)));
     let committed = store
@@ -419,8 +484,14 @@ fn multi_agent_child() {
         .parse()
         .unwrap();
     let store = DurableStore::open(root.join("jobs.sqlite")).unwrap();
-    let outcome =
-        multi_engine(&root, true, false).run_durable(&store, &id, "Main", vec![], policy(), None);
+    let outcome = multi_engine(&root, true, false).run_durable(
+        &store,
+        &id,
+        "Main",
+        vec![],
+        crash_policy(),
+        None,
+    );
     panic!(
         "multi-agent fixture finished before requested kill: {}",
         outcome.err().map(|e| e.to_string()).unwrap_or_default()
@@ -434,7 +505,7 @@ fn real_multi_agent_process_restart_reuses_confirmed_model_and_tool_effects() {
     fs::write(root.join("multi.camel"), MULTI_AGENT).unwrap();
     let store = DurableStore::open(root.join("jobs.sqlite")).unwrap();
     let spec = multi_engine(root, false, false)
-        .durable_spec("Main", &[], policy())
+        .durable_spec("Main", &[], crash_policy())
         .unwrap();
     let id = store.enqueue(&spec).unwrap().id;
     kill_at_marker(root, &id, "multi_agent_child", None);
@@ -450,7 +521,7 @@ fn real_multi_agent_process_restart_reuses_confirmed_model_and_tool_effects() {
     let confirmed = store.effects(&id).unwrap();
     assert_eq!(confirmed.len(), 3);
     let outcome = multi_engine(root, false, true)
-        .run_durable(&store, &id, "Main", vec![], policy(), None)
+        .run_durable(&store, &id, "Main", vec![], crash_policy(), None)
         .unwrap();
     assert_eq!(outcome.job.status, JobStatus::Succeeded);
     assert_eq!(store.result(&id).unwrap()["value"], 16);
