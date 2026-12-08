@@ -1,4 +1,5 @@
 use camel_audio_runtime::{
+    kernel::{RunId, RunService, Store, TrackedRun},
     language::{analyze_file, Capability, Engine, Host, Limits, ReplayCassette, Value},
     libraries, LmStudioClient,
 };
@@ -42,10 +43,15 @@ struct Options {
     record_cassette: Option<PathBuf>,
     replay_cassette: Option<PathBuf>,
     evaluation_report: Option<PathBuf>,
+    kernel_db: Option<PathBuf>,
+    capture_result: bool,
 }
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     build_identity::handle_build_info(&args);
+    if args.first().is_some_and(|s| s == "runs") {
+        return kernel_command(&args[1..]);
+    }
     if args.first().is_some_and(|s| s == "library" || s == "lib") {
         return library_command(&args[1..]);
     }
@@ -108,7 +114,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         None
     };
-    let host = Host {
+    let mut host = Host {
         provider: if options.replay_cassette.is_some() {
             None
         } else {
@@ -131,6 +137,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             options.timeout_seconds
         );
     }
+    let tracked = match &options.kernel_db {
+        Some(path) => Some(RunService::open(path)?.start(&mut host)?),
+        None => TrackedRun::from_environment(&mut host)?,
+    };
+    let capture_result = options.capture_result;
+    if capture_result && tracked.is_none() {
+        return Err("--capture-result requires --kernel-db or CAMEL_KERNEL_DB".into());
+    }
+    if let Some(run) = &tracked {
+        eprintln!("Camel run ID: {}", run.id());
+    }
     let mut engine = Engine::new(program, host).with_limits(Limits {
         steps: options.steps,
         tool_calls: options.tool_calls,
@@ -144,7 +161,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(path) = &options.resume {
         engine = engine.resume_from(path);
     }
-    let result = engine.run(&options.entry, args)?;
+    let result = match tracked {
+        Some(run) => run.execute(&engine, &options.entry, args, capture_result)??,
+        None => engine.run(&options.entry, args)?,
+    };
     let site = camel_audio_runtime::language::Site {
         file: options.source.display().to_string(),
         line: 1,
@@ -183,6 +203,63 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+fn kernel_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let usage = "Usage: camel runs <database> list [limit] | inspect <run-id> | events <run-id> [after] | follow <run-id> [after] | cancel <run-id> | artifacts <run-id> | export <run-id> <artifact-id> | backup <new-database> | restore <new-database>";
+    let [database, command, rest @ ..] = args else {
+        return Err(usage.into());
+    };
+    if !Path::new(database).is_file() {
+        return Err("kernel database does not exist; create it by running a tracked workflow".into());
+    }
+    if command == "restore" {
+        let [destination] = rest else {
+            return Err(usage.into());
+        };
+        Store::restore(database, destination)?;
+        println!("Restored a verified SQLite snapshot.");
+        return Ok(());
+    }
+    let service = RunService::open(database)?;
+    let store = service.store();
+    let json = match (command.as_str(), rest) {
+        ("list", []) => serde_json::to_value(store.list(100)?)?,
+        ("list", [limit]) => serde_json::to_value(store.list(limit.parse()?)?)?,
+        ("inspect", [id]) => {
+            let id: RunId = id.parse()?;
+            serde_json::json!({"run": store.inspect(&id)?, "budget": store.budget(&id)?})
+        }
+        ("events", [id]) => serde_json::to_value(store.events(&id.parse()?, 0, 1000)?)?,
+        ("events", [id, after]) => serde_json::to_value(store.events(&id.parse()?, after.parse()?, 1000)?)?,
+        ("follow", [id]) | ("follow", [id, _]) => {
+            let mut subscription = service.subscribe(
+                id.parse()?,
+                rest.get(1).map(|after| after.parse()).transpose()?.unwrap_or(0),
+            )?;
+            loop {
+                let page = subscription.poll(1000)?;
+                for event in page.events {
+                    println!("{}", serde_json::to_string(&event)?);
+                }
+                if page.complete {
+                    return Ok(());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+        ("cancel", [id]) => serde_json::to_value(store.request_cancel(&id.parse()?)?)?,
+        ("artifacts", [id]) => serde_json::to_value(store.artifacts(&id.parse()?)?)?,
+        ("export", [id, artifact]) => store.export_artifact(&id.parse()?, &artifact.parse()?)?
+            .ok_or("artifact payload was not captured")?,
+        ("backup", [destination]) => {
+            store.backup(destination)?;
+            serde_json::json!({"backup": "verified"})
+        }
+        _ => return Err(usage.into()),
+    };
+    println!("{}", serde_json::to_string_pretty(&json)?);
+    Ok(())
+}
+
 fn launch_studio(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let studio_name = format!("camel-studio{}", env::consts::EXE_SUFFIX);
     let executable = if let Some(path) = env::var_os("CAMEL_STUDIO_PATH").map(PathBuf::from) {
@@ -464,6 +541,8 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         record_cassette: None,
         replay_cassette: None,
         evaluation_report: None,
+        kernel_db: None,
+        capture_result: false,
     };
     let mut i = start + 1;
     while i < args.len() {
@@ -474,6 +553,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             }
             "--json" => o.json = true,
             "--trace" => o.trace = true,
+            "--capture-result" => o.capture_result = true,
             "--lm" => {}
             "--until-enter" => o.seconds = Some(None),
             "--workflow"
@@ -487,7 +567,8 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             | "--resume"
             | "--record-cassette"
             | "--replay-cassette"
-            | "--evaluation-report" => {
+            | "--evaluation-report"
+            | "--kernel-db" => {
                 let flag = &args[i];
                 i += 1;
                 let value = args
@@ -541,6 +622,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
                     "--record-cassette" => o.record_cassette = Some(PathBuf::from(value)),
                     "--replay-cassette" => o.replay_cassette = Some(PathBuf::from(value)),
                     "--evaluation-report" => o.evaluation_report = Some(PathBuf::from(value)),
+                    "--kernel-db" => o.kernel_db = Some(PathBuf::from(value)),
                     _ => unreachable!(),
                 }
             }
@@ -573,6 +655,8 @@ fn help() {
   camel check <file.camel>
   camel [run] <file.camel> [--workflow Main] [--json] [--trace] [--steps N] [--tool-calls N] [--tokens N] [--timeout-seconds N] [--approve capability]... -- [arguments]
   camel record <file.camel> [--seconds N|--until-enter] [--save-recording path] [--approve microphone] -- [arguments]
+  camel run <file.camel> --kernel-db <database> [--capture-result] -- [arguments]
+  camel runs <database> <list|inspect|events|follow|cancel|artifacts|export|backup|restore> ...
   camel --gui [file.camel]
   camel --update [extracted-distribution-folder]
   camel library [list|search <query>|install <name>|update <name>|remove <name>] [--catalog <path-or-url>]
@@ -590,6 +674,9 @@ Use --checkpoint <path> with checkpoint("label"); statements to save workflow st
 --replay-cassette <path> replays without repeating those effects. --evaluation-report
 <path> writes a deterministic report and requires replay mode. With --resume, recording
 continues from the cassette position saved in the checkpoint.
+--kernel-db <path> opts into the local SQLite journal; CAMEL_KERNEL_DB enables the same journal for Studio.
+--capture-result explicitly retains sensitive JSON result bytes (up to one MiB); otherwise only metadata is stored.
+Use camel runs <database> for run inspection, ordered event pages, cancellation and backup/restore.
 --gui launches Camel Studio; set CAMEL_STUDIO_PATH to select its executable.
 --update opens setup from a local extracted distribution (defaults to the current folder); it does not use the internet.
 The camel-audio-runtime executable is an alias for this same interpreter."#

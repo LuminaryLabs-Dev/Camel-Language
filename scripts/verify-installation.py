@@ -122,7 +122,7 @@ def lifecycle(bundle, destination, candidate, output):
     manifest = read_json(bundle / "INSTALLER_BUNDLE.json")
     build = read_json(bundle / "BUILD_RECEIPT.json")
     sealed = read_json(candidate.with_name(candidate.name + ".json"))
-    require(build["version"] == "0.3.1" and build["sourceRevision"] == sealed["sourceRevision"] and digest(candidate) == sealed["sha256"], "Wrong candidate")
+    require(build["version"] == sealed["version"] and build["sourceRevision"] == sealed["sourceRevision"] and digest(candidate) == sealed["sha256"], "Wrong candidate")
     setup = bundle / "Camel-Setup.exe"
     destination = destination.resolve()
     assert_installed(destination, manifest)

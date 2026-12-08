@@ -1,6 +1,10 @@
-# Camel — v.0.3.1 candidate
+# Camel — v.0.4.0-alpha.1 development candidate
 
-Camel is a programming language for agentic workflows. The current source targets **v.0.3.1** (language edition **0.2**). This stabilization candidate is not yet a published release. See the [0.3.1 release notes and support matrix](docs/releases/0.3.1.md), the [R00 handoff](docs/production/R00-stabilization.md), and the existing [Windows Preview 3.0](https://github.com/LuminaryLabs-Dev/Camel-Language/releases/tag/Camel-Preview-3.0).
+Camel is a programming language for agentic workflows. The development candidate targets **v.0.4.0-alpha.1**, with language edition **0.2** unchanged. The [0.3.1 stabilization baseline](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48130801077) is certified; the new [R01 intelligence kernel](docs/production/R01-intelligence-kernel.md) is an opt-in development feature, not a certified release.
+
+## Intelligence kernel (R01 alpha)
+
+Run an offline workflow with `camel run Camel/examples/programming_core.camel --kernel-db ./runs.sqlite --json -- 6`. Use `camel runs ./runs.sqlite list` to inspect durable run identities, event journals and metadata after restarting. Set `CAMEL_KERNEL_DB` before starting Studio to use the same local database. See the [kernel guide](docs/production/R01-intelligence-kernel.md) for state, cancellation, sensitive data, and backups.
 
 ## Install and build
 
@@ -15,11 +19,11 @@ cargo test --manifest-path runtime/Cargo.toml --locked
 cargo build --release --manifest-path runtime/Cargo.toml --locked
 ```
 
-Studio and installer have their own `Cargo.lock` files and checks; see their READMEs. CI uses the exact Rust release in `rust-toolchain.toml` and `--locked` for builds and tests. R00-03 introduces fresh Windows/Linux source verification and native build receipts; see [the candidate build guide](docs/INSTALLATION.md). The source manifests use SemVer `0.3.1`; the app and Windows distribution derive `v.0.3.1` from Cargo metadata.
+Studio and installer have their own `Cargo.lock` files and checks; see their READMEs. CI uses the exact Rust release in `rust-toolchain.toml` and `--locked` for builds and tests. R00-03 introduces fresh Windows/Linux source verification and native build receipts; see [the candidate build guide](docs/INSTALLATION.md). The source manifests use SemVer `0.4.0-alpha.1`; the app and Windows distribution derive their version from Cargo metadata.
 
-## v.0.3.1 candidate readiness and known limits
+## Certified 0.3.1 baseline and known limits
 
-This table records what the current source actually guarantees. The Camel language edition remains `0.2`; the product and executable candidate version is `v.0.3.1`.
+This table records what the current source actually guarantees. The Camel language edition remains `0.2`; the current development candidate version is `v.0.4.0-alpha.1`.
 
 | Area | Current support | Candidate gate / known limit |
 | --- | --- | --- |
