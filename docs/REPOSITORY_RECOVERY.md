@@ -1,6 +1,6 @@
 # Repository Recovery Notes
 
-> Historical snapshot of the September 4, 2026 recovery investigation, not the current repository inventory or supported example catalog. The source-backed runtime now exists. Follow the [language specification](LANGUAGE_SPEC.md), [runtime guide](../runtime/README.md), and [R00 audit](production/R00-stabilization.md). Recovered alpha distributions and their examples are reference artifacts, not current conformance fixtures.
+> Historical snapshot of the September 4, 2026 recovery investigation, not the current repository inventory or supported example catalog. The source-backed runtime now exists. Follow the [language specification](LANGUAGE_SPEC.md), [runtime guide](../runtime/README.md), and [R00 audit](production/R00-stabilization.md). Recovered alpha distributions and their examples are reference artifacts, not current conformance fixtures. R00-04 preserves the two recovery references unchanged and moves redundant preview copies to their immutable Git trees; see the [distribution archive index](../Camel/dist/README.md). Executables and ZIPs that were never tracked are not available from those Git trees.
 
 ## Recovery date
 

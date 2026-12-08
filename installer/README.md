@@ -15,7 +15,7 @@ cargo build --release --manifest-path studio/Cargo.toml --locked
 pwsh ./scripts/package-preview.ps1 -IncludeStudio
 ```
 
-Archive names include OS and architecture. Verified packaging requires a clean full-history checkout, Python 3.11+, the pinned compiler and native executables whose `--build-info` reports the current source, version and target. See the installation guide for the build receipt contract. The current 0.3.0 candidate targets Windows only; its distribution workflow builds and verifies the Windows artifact and does not publish releases or change repository visibility.
+Archive names include OS and architecture. Verified packaging requires a clean full-history checkout, Python 3.11+, the pinned compiler and native executables whose `--build-info` reports the current source, version and target. See the installation guide for the build receipt contract. The current 0.3.0 candidate targets Windows only; its distribution workflow builds and verifies the revision-specific Windows archive, publishes its checksum and candidate receipt as CI artifacts, and does not publish releases or change repository visibility. See the [download and archive index](../Camel/dist/README.md) for historical releases and the retention policy.
 
 ## Ownership and failure behavior
 
