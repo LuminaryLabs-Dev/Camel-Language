@@ -1,6 +1,7 @@
 pub mod bundle;
 pub mod install;
 mod path;
+pub mod uninstall;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 

@@ -58,7 +58,7 @@ Add-TrackedFiles -Paths @(
     'studio/Cargo.toml', 'studio/Cargo.lock', 'docs', 'conformance',
     'Camel/examples', 'examples', 'Camel/docs/AUDIO_NOTE_SUMMARIZER.md',
     '.github/workflows', 'scripts/package-preview.ps1', 'scripts/install.sh',
-    'scripts/set-build-context.ps1', 'scripts/verify-build.py', 'scripts/verify-distribution.py', 'scripts/tests',
+    'scripts/set-build-context.ps1', 'scripts/verify-build.py', 'scripts/verify-distribution.py', 'scripts/verify-installation.py', 'scripts/certify-release.py', 'scripts/tests',
     'Camel/dist/README.md', 'Camel/dist/ARCHIVE_INDEX.json',
     'scripts/stress-camel-0.3.ps1'
 )

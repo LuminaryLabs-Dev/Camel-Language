@@ -1,4 +1,4 @@
-# Audio Note Summarizer — Camel v.0.3.0
+# Audio Note Summarizer — Camel v.0.3.1 candidate
 
 The audio inference implementation lives in the separately versioned `libraries/audio` source package. `Camel/examples/audio_note_summarizer.camel` imports the checkout copy for local development; `Camel/examples/audio_note_summarizer_installed.camel` imports the installed package:
 

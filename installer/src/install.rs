@@ -19,6 +19,10 @@ pub struct Receipt {
     pub version: String,
     pub destination: PathBuf,
     pub path_locations: Vec<String>,
+    #[serde(default)]
+    pub managed_files: Vec<crate::bundle::File>,
+    #[serde(default)]
+    pub windows_path_owned: bool,
 }
 
 pub fn default_destination() -> Result<PathBuf> {
@@ -53,7 +57,27 @@ pub fn install(bundle: &Bundle, request: &Request, progress: impl Fn(&str)) -> R
     bundle.verify()?;
     let destination = destination(bundle, &request.destination)?;
     let bin = destination.join("bin");
+    let previous = if destination.join("INSTALLATION.json").is_file() {
+        Some(serde_json::from_slice::<Receipt>(&fs::read(
+            destination.join("INSTALLATION.json"),
+        )?)?)
+    } else {
+        None
+    };
     let plan = Plan::prepare(&bin, request.add_to_path)?;
+    let mut path_locations = previous
+        .as_ref()
+        .map(|receipt| receipt.path_locations.clone())
+        .unwrap_or_default();
+    for location in plan.locations() {
+        if !path_locations.contains(&location) {
+            path_locations.push(location);
+        }
+    }
+    let windows_path_owned = plan.added_windows_entry()
+        || previous
+            .as_ref()
+            .is_some_and(|receipt| receipt.windows_path_owned);
     let parent = destination
         .parent()
         .ok_or("Choose an installation folder with a parent.")?;
@@ -94,7 +118,9 @@ pub fn install(bundle: &Bundle, request: &Request, progress: impl Fn(&str)) -> R
         product: "Camel".into(),
         version: bundle.manifest.version.clone(),
         destination: destination.clone(),
-        path_locations: plan.locations(),
+        path_locations,
+        managed_files: bundle.manifest.files.clone(),
+        windows_path_owned,
     };
     fs::write(
         staging.path().join("INSTALLATION.json"),

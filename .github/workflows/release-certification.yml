@@ -1,0 +1,42 @@
+name: Camel release certification
+on:
+  workflow_dispatch:
+    inputs:
+      runtime_run:
+        description: Successful main push runtime run ID
+        required: true
+        type: string
+      library_run:
+        description: Successful main push library-manager run ID
+        required: true
+        type: string
+      distribution_run:
+        description: Successful main push distribution run ID
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  certify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Certify exact main revision without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNTIME_RUN: ${{ inputs.runtime_run }}
+          LIBRARY_RUN: ${{ inputs.library_run }}
+          DISTRIBUTION_RUN: ${{ inputs.distribution_run }}
+        run: |
+          python -B scripts/certify-release.py --runtime-run "$RUNTIME_RUN" --library-run "$LIBRARY_RUN" --distribution-run "$DISTRIBUTION_RUN" --output "$RUNNER_TEMP/RELEASE_MANIFEST.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Camel-Release-Certification-${{ github.sha }}
+          path: ${{ runner.temp }}/RELEASE_MANIFEST.json
+          if-no-files-found: error
+          retention-days: 90

@@ -1,4 +1,4 @@
-# Camel source runtime — v.0.3.0
+# Camel source runtime — v.0.3.1 candidate
 
 This crate parses and executes the versioned Camel 0.2 language with initial static expression checks. Agent names, models, prompts, workflow arguments, control flow, records and tool calls come from the program. The audio inference example's agents and prompts are in the separately versioned `libraries/audio` source package; the runtime retains generic audio host input support.
 

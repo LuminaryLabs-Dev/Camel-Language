@@ -15,7 +15,7 @@ cargo build --release --manifest-path studio/Cargo.toml --locked
 pwsh ./scripts/package-preview.ps1 -IncludeStudio
 ```
 
-Archive names include OS and architecture. Verified packaging requires a clean full-history checkout, Python 3.11+, the pinned compiler and native executables whose `--build-info` reports the current source, version and target. See the installation guide for the build receipt contract. The current 0.3.0 candidate targets Windows only; its distribution workflow builds and verifies the revision-specific Windows archive, publishes its checksum and candidate receipt as CI artifacts, and does not publish releases or change repository visibility. See the [download and archive index](../Camel/dist/README.md) for historical releases and the retention policy.
+Archive names include OS and architecture. Verified packaging requires a clean full-history checkout, Python 3.11+, the pinned compiler and native executables whose `--build-info` reports the current source, version and target. See the installation guide for the build receipt contract. The current 0.3.1 candidate targets Windows only; its distribution workflow builds and verifies the revision-specific Windows archive, publishes its checksum and candidate receipt as CI artifacts, and does not publish releases or change repository visibility. See the [download and archive index](../Camel/dist/README.md) for historical releases and the retention policy.
 
 ## Ownership and failure behavior
 
@@ -27,6 +27,10 @@ Archive names include OS and architecture. Verified packaging requires a clean f
 Installation and PATH changes span multiple filesystem/registry operations, not a cross-process transaction. Run one installer at a time. Ordinary failure attempts restore the previous installation and PATH; forced shutdown during replacement can leave a `.camel-backup-*` folder beside the destination for manual recovery. User libraries remain in their separate data directory.
 
 Unattended installation: run the native setup executable with `--bundle <extracted-folder> --install-to <absolute-folder>`. PATH is enabled by default; `--no-path` skips it. Success returns a JSON installation receipt. Normal launches open the graphical wizard.
+
+## Managed uninstall
+
+The matching extracted setup bundle supports `--uninstall-from <absolute-folder>` and optional `--no-path`. The 0.3.1 installation receipt records managed files and Windows PATH ownership. Uninstall verifies both the bundle and every installed managed file before staging only those files into a sibling recovery directory; it does not recursively delete the installation or user-library directories. Unrelated files remain. Modified/missing files, legacy receipts, symlink/reparse paths and mismatched bundles fail closed. Run one setup/uninstall at a time. A stopped process can leave a recovery directory for manual restoration. The original bundle must remain outside the destination. Windows removes an unambiguous owned PATH entry only; Unix and legacy/unowned entries are left for manual review.
 
 ## Checks
 

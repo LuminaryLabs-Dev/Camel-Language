@@ -53,6 +53,41 @@ impl Plan {
         }
     }
 
+    /// Only entries inserted by this installation are owned by it.
+    pub fn added_windows_entry(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.registry
+                .as_ref()
+                .is_some_and(|(before, after)| before.as_deref().unwrap_or("") != after.as_str())
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
+    pub fn prepare_removal(bin: &Path, owned: bool) -> Result<Self> {
+        #[cfg(windows)]
+        {
+            if owned {
+                let before = windows_path(None)?;
+                if let Some(after) = remove_owned_windows_entry(
+                    before.as_deref().unwrap_or(""),
+                    &bin.to_string_lossy(),
+                ) {
+                    return Ok(Self {
+                        files: Vec::new(),
+                        registry: Some((before, after)),
+                    });
+                }
+            }
+        }
+        // Legacy, ambiguous and non-Windows entries are preserved for manual review.
+        let _ = owned;
+        Self::prepare(bin, false)
+    }
+
     pub fn apply(&self) -> Result<()> {
         let mut changed = Vec::new();
         for edit in &self.files {
@@ -195,12 +230,7 @@ fn fish_quote(value: &str) -> String {
 
 #[cfg(any(windows, test))]
 fn add_windows_entry(current: &str, bin: &str) -> String {
-    let normalize = |s: &str| {
-        s.trim()
-            .trim_matches('"')
-            .trim_end_matches(['\\', '/'])
-            .to_lowercase()
-    };
+    let normalize = normalize_windows_entry;
     if current
         .split(';')
         .any(|entry| normalize(entry) == normalize(bin))
@@ -212,6 +242,37 @@ fn add_windows_entry(current: &str, bin: &str) -> String {
     } else {
         format!("{};{bin}", current.trim_end_matches(';'))
     }
+}
+
+#[cfg(any(windows, test))]
+fn normalize_windows_entry(value: &str) -> String {
+    value
+        .trim()
+        .trim_matches('"')
+        .trim_end_matches(['\\', '/'])
+        .to_lowercase()
+}
+
+#[cfg(any(windows, test))]
+fn remove_owned_windows_entry(current: &str, bin: &str) -> Option<String> {
+    let entries: Vec<_> = current.split(';').collect();
+    let matching: Vec<_> = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| normalize_windows_entry(entry) == normalize_windows_entry(bin))
+        .collect();
+    // Do not remove a manually reformatted or ambiguous duplicate entry.
+    if matching.len() != 1 || *matching[0].1 != bin {
+        return None;
+    }
+    Some(
+        entries
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| (index != matching[0].0).then_some(*entry))
+            .collect::<Vec<_>>()
+            .join(";"),
+    )
 }
 
 #[cfg(windows)]
@@ -288,6 +349,21 @@ mod tests {
         assert_eq!(
             add_windows_entry("C:\\Tools", "C:\\Camel\\bin"),
             "C:\\Tools;C:\\Camel\\bin"
+        );
+    }
+
+    #[test]
+    fn removal_preserves_unrelated_and_ambiguous_windows_path_entries() {
+        let bin = r"C:\Camel\bin";
+        assert_eq!(
+            remove_owned_windows_entry(r"C:\Tools;C:\Camel\bin;%USERPROFILE%\bin", bin),
+            Some(r"C:\Tools;%USERPROFILE%\bin".into())
+        );
+        assert_eq!(remove_owned_windows_entry(r"C:\Tools", bin), None);
+        assert_eq!(remove_owned_windows_entry(r"c:\camel\bin", bin), None);
+        assert_eq!(
+            remove_owned_windows_entry(r"C:\Camel\bin;C:\Camel\bin\", bin),
+            None
         );
     }
 

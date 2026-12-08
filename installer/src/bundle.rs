@@ -18,7 +18,7 @@ pub struct Manifest {
     pub files: Vec<File>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct File {
     pub path: String,
     pub sha256: String,
