@@ -1,5 +1,0 @@
-version "9.0";
-
-workflow int Main() {
-    return 1;
-}

@@ -80,7 +80,7 @@ cargo build --release --manifest-path .\installer\Cargo.toml --locked
 .\scripts\package-preview.ps1 -IncludeStudio
 ```
 
-This creates a new `Camel/dist/Camel-v.0.3.0-windows-x86_64-studio-setup.zip`, preserving older archives. The current v.0.3.0 distribution target is Windows.
+This creates a new `Camel/dist/Camel-v.0.3.0-windows-x86_64-studio-<12-character-source-revision>-setup.zip`, preserving older archives and keeping generated output ignored. The current distribution target is Windows. See the [distribution index](../Camel/dist/README.md) for official downloads and CI candidates.
 
 Developer-only native render capture:
 

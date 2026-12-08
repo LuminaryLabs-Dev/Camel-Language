@@ -23,8 +23,11 @@ $semanticVersion = & python -B (Join-Path $repositoryRoot 'scripts/verify-build.
 if ($LASTEXITCODE -ne 0 -or -not $semanticVersion) { throw 'Could not verify first-party package versions.' }
 $version = "v.$semanticVersion"
 if (-not $Output) {
+    $sourceRevision = & git -C $repositoryRoot rev-parse --verify HEAD
+    if ($LASTEXITCODE -ne 0 -or $sourceRevision -notmatch '^[0-9a-f]{40}$') { throw 'A Git revision is required to name the candidate.' }
+    $shortRevision = $sourceRevision.Substring(0, 12)
     $studioSuffix = if ($IncludeStudio) { '-studio' } else { '' }
-    $Output = "Camel/dist/Camel-$version-$platform-$architecture$studioSuffix-setup.zip"
+    $Output = "Camel/dist/Camel-$version-$platform-$architecture$studioSuffix-$shortRevision-setup.zip"
 }
 $destination = if ([IO.Path]::IsPathRooted($Output)) { [IO.Path]::GetFullPath($Output) } else { [IO.Path]::GetFullPath((Join-Path $repositoryRoot $Output)) }
 if (Test-Path -LiteralPath $destination) { throw "Archive already exists: $destination. Choose a different -Output to preserve it." }
@@ -55,7 +58,8 @@ Add-TrackedFiles -Paths @(
     'studio/Cargo.toml', 'studio/Cargo.lock', 'docs', 'conformance',
     'Camel/examples', 'examples', 'Camel/docs/AUDIO_NOTE_SUMMARIZER.md',
     '.github/workflows', 'scripts/package-preview.ps1', 'scripts/install.sh',
-    'scripts/set-build-context.ps1', 'scripts/verify-build.py', 'scripts/tests',
+    'scripts/set-build-context.ps1', 'scripts/verify-build.py', 'scripts/verify-distribution.py', 'scripts/tests',
+    'Camel/dist/README.md', 'Camel/dist/ARCHIVE_INDEX.json',
     'scripts/stress-camel-0.3.ps1'
 )
 foreach ($binary in @('camel', 'camel-audio-runtime')) {
@@ -109,7 +113,7 @@ try {
                 throw "Verified file changed before packaging: $($file.Entry)"
             }
             $manifest += $record
-            if ($file.Entry.StartsWith('bin/') -or $file.Entry.StartsWith('docs/') -or $file.Entry.StartsWith('libraries/') -or $file.Entry.StartsWith('Camel/examples/') -or $file.Entry.StartsWith('examples/') -or $file.Entry -in @('BUILD_RECEIPT.json', 'README.md', 'LICENSE', 'installer/README.md', 'packages/README.md', 'packages/camel-library-manager/README.md')) { $payload += $record }
+            if ($file.Entry.StartsWith('bin/') -or $file.Entry.StartsWith('docs/') -or $file.Entry.StartsWith('libraries/') -or $file.Entry.StartsWith('Camel/examples/') -or $file.Entry.StartsWith('examples/') -or $file.Entry -in @('BUILD_RECEIPT.json', 'Camel/dist/README.md', 'Camel/dist/ARCHIVE_INDEX.json', 'README.md', 'LICENSE', 'installer/README.md', 'packages/README.md', 'packages/camel-library-manager/README.md')) { $payload += $record }
         }
         $installerManifest = @{ formatVersion = 1; version = $version; os = $platform; arch = $architecture; files = $payload }
         foreach ($generated in @(@{ Name = 'BUNDLE_MANIFEST.json'; Value = $manifest }, @{ Name = 'INSTALLER_BUNDLE.json'; Value = $installerManifest })) {

@@ -1,6 +1,6 @@
 # Install Camel
 
-Obtain the Camel setup ZIP built for your operating system and CPU architecture, and extract the **entire archive** before starting setup. Distribution sharing remains private until public access is authorized.
+Obtain the Camel setup ZIP built for your operating system and CPU architecture from the [distribution download index](../Camel/dist/README.md), and extract the **entire archive** before starting setup. Official historical release assets retain their URLs; current candidate ZIPs are published only as successful, revision-specific CI artifacts until release certification. Historical Linux and macOS preview assets do not establish current platform support.
 
 ## Start the graphical wizard
 
@@ -41,5 +41,7 @@ Each OS needs matching native binaries. The graphical wizard uses OpenGL and nee
 Verified candidate builds require a clean, full-history Git checkout, rustup with the pinned `rust-toolchain.toml`, PowerShell 7 and Python 3.11+. In the same PowerShell session, first run `./scripts/set-build-context.ps1 -InstallToolchain` to set the exact source revision. Build the runtime and installer in release mode using `--locked`, plus Studio if needed, then run `./scripts/package-preview.ps1 [-IncludeStudio] [-Target <native Rust triple>]`.
 
 The packager rejects stale binaries, inconsistent Cargo versions, wrong targets and changed source digests. It includes `BUILD_RECEIPT.json` with source revision, actual compiler, native target, dependency-lock hashes, pinned source digests and per-executable identities/hashes, alongside the installer and bundle manifests. Receipts are not signatures or proof of byte-identical native rebuilds. A plain development build reports an unknown source revision unless explicitly bound to a clean checkout. Native packaging is necessary for inspecting each executable; cross-target packaging is not certified here. The current distribution acceptance target is Windows, while runtime/source verification extends to Linux. CI does not publish releases automatically.
+
+The default local filename includes the source commit prefix and is ignored by Git. CI additionally seals the archive with a `.sha256` sidecar and a `.json` candidate manifest, verifies exact ZIP member coverage and installed payloads, and uploads the archive only after successful installation and upgrade tests. Candidate ZIPs are retained for 30 days and separate evidence for 90 days, subject to repository retention limits. Never overwrite an older asset or add extracted preview copies to source control.
 
 Platform behavior follows [Windows user environment variables](https://learn.microsoft.com/en-us/dotnet/api/system.environment.setenvironmentvariable), [Bash startup files](https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files), [zsh startup files](https://zsh.sourceforge.io/Doc/Release/Files.html), and [fish PATH configuration](https://fishshell.com/docs/current/tutorial.html).

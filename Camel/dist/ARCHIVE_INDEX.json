@@ -1,0 +1,148 @@
+{
+  "schema": "camel.distribution-archive.v1",
+  "archiveRevision": "3cb1ac574041f5ed2206f19214cfd56000315242",
+  "snapshots": [
+    {
+      "name": "Camel-0.2.0-preview-windows-x86_64-studio-channel-fix",
+      "treeSha": "d0d1a165d6341d42cb604d6fdfa0616114bb1625",
+      "files": 89,
+      "bytes": 3145336,
+      "disposition": "archived-to-history",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/tree/3cb1ac574041f5ed2206f19214cfd56000315242/Camel/dist/Camel-0.2.0-preview-windows-x86_64-studio-channel-fix"
+    },
+    {
+      "name": "Camel-0.2.0-preview-windows-x86_64-studio-gguf-results-visible",
+      "treeSha": "5d78fe70642b6033e1185c5dfe14db0dd2c06a88",
+      "files": 91,
+      "bytes": 24021352,
+      "disposition": "archived-to-history",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/tree/3cb1ac574041f5ed2206f19214cfd56000315242/Camel/dist/Camel-0.2.0-preview-windows-x86_64-studio-gguf-results-visible"
+    },
+    {
+      "name": "Camel-0.2.0-preview-windows-x86_64-studio-hf-url-fix",
+      "treeSha": "095ce9cd7a82987373d7e790a9a7d15412b52749",
+      "files": 90,
+      "bytes": 3198159,
+      "disposition": "archived-to-history",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/tree/3cb1ac574041f5ed2206f19214cfd56000315242/Camel/dist/Camel-0.2.0-preview-windows-x86_64-studio-hf-url-fix"
+    },
+    {
+      "name": "Camel-0.2.0-preview-windows-x86_64-studio-logo-setup",
+      "treeSha": "e75dcc2d3dc2c6e6ad7f6b572217a4d49b4b9471",
+      "files": 69,
+      "bytes": 2850709,
+      "disposition": "archived-to-history",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/tree/3cb1ac574041f5ed2206f19214cfd56000315242/Camel/dist/Camel-0.2.0-preview-windows-x86_64-studio-logo-setup"
+    },
+    {
+      "name": "Camel-0.2.0-preview-windows-x86_64-studio-runtime-controls",
+      "treeSha": "7a1d520f642926ac6761f9327fa7bf7462ed2ae0",
+      "files": 90,
+      "bytes": 3210499,
+      "disposition": "archived-to-history",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/tree/3cb1ac574041f5ed2206f19214cfd56000315242/Camel/dist/Camel-0.2.0-preview-windows-x86_64-studio-runtime-controls"
+    },
+    {
+      "name": "Camel-0.2.0-preview",
+      "treeSha": "8f0783a46b6f1d83c2f268aa5a2184bb611b9e50",
+      "files": 32,
+      "bytes": 268967,
+      "disposition": "archived-to-history",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/tree/3cb1ac574041f5ed2206f19214cfd56000315242/Camel/dist/Camel-0.2.0-preview"
+    },
+    {
+      "name": "Camel-Audio-Runtime",
+      "treeSha": "87e60ba57840ea36467416c5be3856adaa834043",
+      "files": 7,
+      "bytes": 47630,
+      "disposition": "retained-recovery-reference",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/tree/3cb1ac574041f5ed2206f19214cfd56000315242/Camel/dist/Camel-Audio-Runtime"
+    },
+    {
+      "name": "Camel-Trees-Demo",
+      "treeSha": "a02f7b474fd6a7f6cb7e78f06acd5f37a70c95a3",
+      "files": 3,
+      "bytes": 5459,
+      "disposition": "retained-recovery-reference",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/tree/3cb1ac574041f5ed2206f19214cfd56000315242/Camel/dist/Camel-Trees-Demo"
+    },
+    {
+      "name": "Camel-v.0.3.0-windows-x86_64-studio-offline-updater-bootstrap-final",
+      "treeSha": "f60c5a9062dd02a3cc6dbe624f041dd19be41ee8",
+      "files": 98,
+      "bytes": 3398666,
+      "disposition": "archived-to-history",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/tree/3cb1ac574041f5ed2206f19214cfd56000315242/Camel/dist/Camel-v.0.3.0-windows-x86_64-studio-offline-updater-bootstrap-final"
+    },
+    {
+      "name": "Camel-v.0.3.0-windows-x86_64-studio-offline-updater-command",
+      "treeSha": "a20f9e4dd429d5a3c98ce53d9e41e2ef0b42f567",
+      "files": 98,
+      "bytes": 3397461,
+      "disposition": "archived-to-history",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/tree/3cb1ac574041f5ed2206f19214cfd56000315242/Camel/dist/Camel-v.0.3.0-windows-x86_64-studio-offline-updater-command"
+    },
+    {
+      "name": "Camel-v.0.3.0-windows-x86_64-studio-recursive-project-browser",
+      "treeSha": "8dc2b7e183fd700445e01e059b95d70074901765",
+      "files": 98,
+      "bytes": 3392997,
+      "disposition": "archived-to-history",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/tree/3cb1ac574041f5ed2206f19214cfd56000315242/Camel/dist/Camel-v.0.3.0-windows-x86_64-studio-recursive-project-browser"
+    },
+    {
+      "name": "Camel-v.0.3.0-windows-x86_64-studio-setup",
+      "treeSha": "80947b7833a7de03db57bf0b4f3b4e9a0ef967f8",
+      "files": 92,
+      "bytes": 3315932,
+      "disposition": "archived-to-history",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/tree/3cb1ac574041f5ed2206f19214cfd56000315242/Camel/dist/Camel-v.0.3.0-windows-x86_64-studio-setup"
+    }
+  ],
+  "releases": [
+    {
+      "tag": "Camel-Preview-3.0",
+      "commit": "9a9c03d5965ac98d03e6902f6826553b0b4f7955",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/releases/tag/Camel-Preview-3.0",
+      "publishedAt": "2026-10-18T02:03:37Z",
+      "assets": [
+        {
+          "id": 652202497,
+          "name": "Camel-v.0.3.0-windows-x86_64-studio-setup.zip",
+          "bytes": 16419266,
+          "sha256": "1eebf307540ac296aa60c9a5c699ff724ea5e5bca0bbadfb53dd19674b0009ec",
+          "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/releases/download/Camel-Preview-3.0/Camel-v.0.3.0-windows-x86_64-studio-setup.zip"
+        }
+      ]
+    },
+    {
+      "tag": "Camel-Preview-2.0",
+      "commit": "e93efecdfdc1f0c78284e035e33bb2230bf86839",
+      "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/releases/tag/Camel-Preview-2.0",
+      "publishedAt": "2026-10-12T20:16:52Z",
+      "assets": [
+        {
+          "id": 634878015,
+          "name": "Camel-0.2.0-preview-linux-x86_64-studio-logo-setup.zip",
+          "bytes": 21529599,
+          "sha256": "df0d3135f93d243e81226c684abd35fe56bcd7b49cad70c36116fc306388a6cc",
+          "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/releases/download/Camel-Preview-2.0/Camel-0.2.0-preview-linux-x86_64-studio-logo-setup.zip"
+        },
+        {
+          "id": 634878066,
+          "name": "Camel-0.2.0-preview-macos-aarch64-studio-logo-setup.zip",
+          "bytes": 15762731,
+          "sha256": "d9aa0141cf179c8f98ca2262fb88dca3a5ca5b866b33454716806d245d651d69",
+          "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/releases/download/Camel-Preview-2.0/Camel-0.2.0-preview-macos-aarch64-studio-logo-setup.zip"
+        },
+        {
+          "id": 634878114,
+          "name": "Camel-0.2.0-preview-windows-x86_64-studio-logo-setup.zip",
+          "bytes": 15169515,
+          "sha256": "de2a66eebbb94596bc9589e6b7f728c94f916579e7624b39330a2f65a192d8e8",
+          "url": "https://github.com/LuminaryLabs-Dev/Camel-Language/releases/download/Camel-Preview-2.0/Camel-0.2.0-preview-windows-x86_64-studio-logo-setup.zip"
+        }
+      ]
+    }
+  ]
+}

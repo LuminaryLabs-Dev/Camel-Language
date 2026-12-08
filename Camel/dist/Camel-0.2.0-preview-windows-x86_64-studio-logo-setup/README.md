@@ -1,18 +1,8 @@
-# Camel-Language
-The Official Camel Agentic Development Language
+# Archived distribution snapshot
 
-## Install Camel
+This extracted preview is not maintained or executable as a current distribution.
 
-The distributable includes a native graphical setup wizard for Windows, macOS, and Linux. Extract the matching OS/CPU setup ZIP, launch its installer, and choose **Add Camel commands to my PATH**. Then open a new terminal and run `camel --version`.
+- [Original snapshot files and manifests](https://github.com/LuminaryLabs-Dev/Camel-Language/tree/3cb1ac574041f5ed2206f19214cfd56000315242/Camel/dist/Camel-0.2.0-preview-windows-x86_64-studio-logo-setup) (immutable commit `3cb1ac574041f5ed2206f19214cfd56000315242`, tree `e75dcc2d3dc2c6e6ad7f6b572217a4d49b4b9471`).
+- [Official downloads and artifact policy](../README.md).
 
-See [installation instructions](docs/INSTALLATION.md) and the [setup build guide](installer/README.md). Preview distributions remain private until public access is authorized.
-
-## Repository packages
-
-| Package | Purpose | Documentation |
-| --- | --- | --- |
-| `camel-library-manager` | Shared Rust package for catalog discovery, HTTPS source-library installation, updates, removal, and installed-source lookup. | [Package guide](packages/camel-library-manager/README.md) |
-
-Browse [repository packages](packages/README.md) and the [Camel source-library catalog](libraries/README.md).
-
-The manager is available as a Git dependency from this repository. It has not been published to crates.io. Repository visibility controls anonymous access; the installer expects publicly readable source repositories. The package guide covers usage, contributions, checks, and current preview limitations.
+All 69 original tracked files (2,850,709 bytes) remain in Git history. Generated copies were removed from the active branch during R00-04. Obtain native installers from the official release assets, not this directory.

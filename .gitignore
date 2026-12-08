@@ -7,10 +7,12 @@
 *.pdb
 *.zip
 
-# Keep source demos and distribution instructions visible
-!Camel/dist/Camel-Trees-Demo/*.camel
-!Camel/dist/Camel-Trees-Demo/*.md
-!Camel/dist/Camel-Trees-Demo/*.ps1
+# Generated distributions and extractions are never source inputs.
+# Existing tracked archival pointers/recovery references remain tracked.
+# CI rejects force-added generated files in this directory.
+/Camel/dist/*
+!/Camel/dist/README.md
+!/Camel/dist/ARCHIVE_INDEX.json
 
 # Runtime output created by demos
 **/logs/

@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "docs/**", "conformance/**", "Camel/examples/**", "examples/**", "Camel/docs/**", "README.md", "LICENSE", ".gitignore", "scripts/**", ".github/workflows/**"]
+    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "docs/**", "conformance/**", "Camel/dist/**", "Camel/examples/**", "examples/**", "Camel/docs/**", "README.md", "LICENSE", ".gitignore", "scripts/**", ".github/workflows/**"]
   workflow_dispatch:
     inputs:
       include_studio:
@@ -11,7 +11,7 @@ on:
         type: boolean
         default: true
   pull_request:
-    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "docs/**", "conformance/**", "Camel/examples/**", "examples/**", "Camel/docs/**", "README.md", "LICENSE", ".gitignore", "scripts/**", ".github/workflows/**"]
+    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "docs/**", "conformance/**", "Camel/dist/**", "Camel/examples/**", "examples/**", "Camel/docs/**", "README.md", "LICENSE", ".gitignore", "scripts/**", ".github/workflows/**"]
 permissions:
   contents: read
 jobs:
@@ -27,6 +27,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Parse all maintained PowerShell scripts
+        shell: pwsh
+        run: |
+          foreach ($script in Get-ChildItem scripts -Filter '*.ps1' -File -Recurse) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -ne 0) { throw "PowerShell parse errors in $($script.Name): $($errors -join '; ')" }
+          }
+      - name: Verify archive inventory, preserved tags and distribution guard
+        run: python -B scripts/verify-distribution.py inventory
+      - name: Verify distribution archive regression fixtures
+        run: python -B -m unittest discover -s scripts/tests -p test_verify_distribution.py -v
       - name: Select pinned Rust and bind build to clean checkout
         shell: pwsh
         run: ./scripts/set-build-context.ps1 -InstallToolchain
@@ -59,12 +72,26 @@ jobs:
         shell: pwsh
         run: |
           $includeStudio = '${{ github.event_name != 'workflow_dispatch' || inputs.include_studio }}' -eq 'true'
-          $archive = Join-Path $env:RUNNER_TEMP 'camel-candidate-setup.zip'
+          $version = & python -B scripts/verify-build.py version
+          if ($LASTEXITCODE -ne 0 -or -not $version) { throw 'Could not read candidate version.' }
+          $shortRevision = $env:CAMEL_BUILD_SOURCE.Substring(0, 12)
+          $studioSuffix = if ($includeStudio) { '-studio' } else { '' }
+          $candidateDirectory = Join-Path $env:RUNNER_TEMP 'camel-candidate'
+          New-Item -ItemType Directory -Path $candidateDirectory -ErrorAction Stop | Out-Null
+          $archive = Join-Path $candidateDirectory "Camel-v.$version-windows-x86_64$studioSuffix-$shortRevision-setup.zip"
           ./scripts/package-preview.ps1 -Output $archive -IncludeStudio:$includeStudio
+          "CAMEL_CANDIDATE_ARCHIVE=$archive" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Seal the exact archive and write checksum and candidate manifest
+        shell: pwsh
+        run: |
+          python -B scripts/verify-distribution.py candidate --file $env:CAMEL_CANDIDATE_ARCHIVE --source-revision $env:CAMEL_BUILD_SOURCE
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate archive verification failed.' }
       - name: Verify native install and repeated upgrade
         shell: pwsh
         run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'camel-candidate-setup.zip'
+          $archive = $env:CAMEL_CANDIDATE_ARCHIVE
+          $sealed = Get-Content -LiteralPath "$archive.json" -Raw | ConvertFrom-Json
+          if ($sealed.sha256 -ne (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash) { throw 'Candidate changed after sealing.' }
           $bundle = Join-Path $env:RUNNER_TEMP 'camel-setup-bundle'
           $destination = Join-Path $env:RUNNER_TEMP 'camel-setup-installation'
           [IO.Compression.ZipFile]::ExtractToDirectory($archive, $bundle)
@@ -110,11 +137,16 @@ jobs:
           if ($value.fibonacci -ne 8 -or $value.sumOfSquares -ne 91) { throw 'Installed offline example returned unexpected results.' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Camel-Setup-${{ runner.os }}-${{ runner.arch }}
-          path: ${{ runner.temp }}/camel-candidate-setup.zip
+          name: Camel-Candidate-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/camel-candidate/*
+          retention-days: 30
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Camel-Build-Receipt-${{ runner.os }}-${{ runner.arch }}
-          path: ${{ runner.temp }}/camel-setup-bundle/BUILD_RECEIPT.json
+          name: Camel-Build-Receipt-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/camel-setup-bundle/BUILD_RECEIPT.json
+            ${{ runner.temp }}/camel-candidate/*-setup.zip.json
+            ${{ runner.temp }}/camel-candidate/*-setup.zip.sha256
+          retention-days: 90
           if-no-files-found: error
