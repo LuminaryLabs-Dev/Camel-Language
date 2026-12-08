@@ -8,14 +8,15 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 const APPLICATION_ID: i64 = 0x43414d4c;
 const V1: &str = include_str!("schema/001.sql");
 const V2: &str = include_str!("schema/002.sql");
+const V3: &str = include_str!("schema/003.sql");
 pub const MAX_PAGE: u32 = 1000;
 pub const MAX_ARTIFACT_BYTES: usize = 1024 * 1024;
 
-fn db(error: rusqlite::Error) -> KernelError {
+pub(super) fn db(error: rusqlite::Error) -> KernelError {
     KernelError::new(ErrorClass::Persistence, error.to_string())
 }
 
@@ -23,17 +24,17 @@ fn io(error: std::io::Error) -> KernelError {
     KernelError::new(ErrorClass::Persistence, error.to_string())
 }
 
-fn json<T: Serialize>(value: &T) -> KernelResult<String> {
+pub(super) fn json<T: Serialize>(value: &T) -> KernelResult<String> {
     serde_json::to_string(value)
         .map_err(|error| KernelError::new(ErrorClass::Persistence, error.to_string()))
 }
 
-fn decode<T: DeserializeOwned>(value: &str) -> KernelResult<T> {
+pub(super) fn decode<T: DeserializeOwned>(value: &str) -> KernelResult<T> {
     serde_json::from_str(value)
         .map_err(|error| KernelError::new(ErrorClass::Persistence, error.to_string()))
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -41,7 +42,7 @@ fn now_ms() -> u64 {
         .min(i64::MAX as u128) as u64
 }
 
-fn random_hex(conn: &Connection) -> KernelResult<String> {
+pub(super) fn random_hex(conn: &Connection) -> KernelResult<String> {
     conn.query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))
         .map_err(db)
 }
@@ -127,13 +128,13 @@ impl Store {
         })
     }
 
-    fn lock(&self) -> KernelResult<MutexGuard<'_, Connection>> {
+    pub(super) fn lock(&self) -> KernelResult<MutexGuard<'_, Connection>> {
         self.connection
             .lock()
             .map_err(|_| KernelError::new(ErrorClass::Persistence, "kernel store lock poisoned"))
     }
 
-    fn write<T>(&self, apply: impl FnOnce(&Transaction<'_>) -> KernelResult<T>) -> KernelResult<T> {
+    pub(super) fn write<T>(&self, apply: impl FnOnce(&Transaction<'_>) -> KernelResult<T>) -> KernelResult<T> {
         let mut conn = self.lock()?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -481,10 +482,14 @@ fn migrate(conn: &mut Connection) -> KernelResult<()> {
         tx.execute_batch(V2).map_err(db)?;
         tx.pragma_update(None, "user_version", 2).map_err(db)?;
     }
+    if version < 3 {
+        tx.execute_batch(V3).map_err(db)?;
+        tx.pragma_update(None, "user_version", 3).map_err(db)?;
+    }
     tx.commit().map_err(db)
 }
 
-fn read_run(conn: &Connection, id: &RunId) -> KernelResult<RunRecord> {
+pub(super) fn read_run(conn: &Connection, id: &RunId) -> KernelResult<RunRecord> {
     let (state, created_ms, updated_ms, last_sequence, error): (
         String,
         u64,
@@ -562,7 +567,7 @@ fn append(tx: &Transaction<'_>, id: &RunId, data: EventData) -> KernelResult<Eve
     })
 }
 
-fn transition(
+pub(super) fn transition(
     tx: &Transaction<'_>,
     id: &RunId,
     next: RunState,
