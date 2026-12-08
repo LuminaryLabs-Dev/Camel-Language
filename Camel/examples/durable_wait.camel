@@ -1,0 +1,8 @@
+version "0.2";
+
+// Try --durable --kernel-db .camel/jobs.sqlite --suspend-ms 0 --json
+workflow int Main() {
+    int value = 7;
+    checkpoint("prepared");
+    return value * 6;
+}

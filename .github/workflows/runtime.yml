@@ -30,6 +30,8 @@ jobs:
       - run: cargo test --manifest-path runtime/Cargo.toml --locked
       - name: Verify R01 intelligence kernel acceptance
         run: cargo test --manifest-path runtime/Cargo.toml --locked --test kernel
+      - name: Verify R02 real process crash recovery and durable replay
+        run: cargo test --manifest-path runtime/Cargo.toml --locked --test durable_execution -- --nocapture
       - name: Verify source library lock reproducibility
         shell: pwsh
         run: |

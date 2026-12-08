@@ -134,7 +134,10 @@ impl Store {
             .map_err(|_| KernelError::new(ErrorClass::Persistence, "kernel store lock poisoned"))
     }
 
-    pub(super) fn write<T>(&self, apply: impl FnOnce(&Transaction<'_>) -> KernelResult<T>) -> KernelResult<T> {
+    pub(super) fn write<T>(
+        &self,
+        apply: impl FnOnce(&Transaction<'_>) -> KernelResult<T>,
+    ) -> KernelResult<T> {
         let mut conn = self.lock()?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)

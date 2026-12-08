@@ -633,8 +633,16 @@ impl Studio {
                 self.notice = Some("Enter a private durable SQLite database path.".into());
                 return;
             }
-            if self.resume_checkpoint || !checkpoint.is_empty() || self.replay_cassette || !cassette.is_empty() || !self.evaluation_report_path.trim().is_empty() {
-                self.notice = Some("Clear legacy checkpoint and cassette options before running a durable job.".into());
+            if self.resume_checkpoint
+                || !checkpoint.is_empty()
+                || self.replay_cassette
+                || !cassette.is_empty()
+                || !self.evaluation_report_path.trim().is_empty()
+            {
+                self.notice = Some(
+                    "Clear legacy checkpoint and cassette options before running a durable job."
+                        .into(),
+                );
                 return;
             }
             let resume_job = if self.durable_resume_job.trim().is_empty() {
@@ -642,7 +650,10 @@ impl Studio {
             } else {
                 match self.durable_resume_job.trim().parse() {
                     Ok(id) => Some(id),
-                    Err(_) => { self.notice = Some("Invalid durable job ID.".into()); return; }
+                    Err(_) => {
+                        self.notice = Some("Invalid durable job ID.".into());
+                        return;
+                    }
                 }
             };
             Some(DurableRunOptions {
@@ -793,7 +804,17 @@ impl Studio {
                     self.runner = None;
                     self.run_status = if stopped {
                         "Stopped"
-                    } else if success && self.result.as_ref().is_some_and(|result| serde_json::from_str::<serde_json::Value>(result).ok().is_some_and(|value| value.get("durable_job").is_some() && value.get("status").and_then(serde_json::Value::as_str) == Some("suspended"))) {
+                    } else if success
+                        && self.result.as_ref().is_some_and(|result| {
+                            serde_json::from_str::<serde_json::Value>(result)
+                                .ok()
+                                .is_some_and(|value| {
+                                    value.get("durable_job").is_some()
+                                        && value.get("status").and_then(serde_json::Value::as_str)
+                                            == Some("suspended")
+                                })
+                        })
+                    {
                         "Suspended"
                     } else if success && self.result.is_some() {
                         "Completed"

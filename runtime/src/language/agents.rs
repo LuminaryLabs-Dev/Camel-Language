@@ -39,10 +39,16 @@ impl Context {
                 "capability": capability.name(),
                 "args": args.iter().map(|value| value.to_json(site)).collect::<Result<Vec<_>>>()?
             });
-            let result = self.durable_exchange("tool", &input, capability == Capability::Pure, site, |_| {
-                self.shared.host.tools.invoke(&handler, &args, &self.shared.compiled.root, site)
-                    .and_then(|value| value.to_json(site)).map_err(|error| error.to_string())
-            })?.map_err(|error| Error::at(site, error))?;
+            let result = self
+                .durable_exchange("tool", &input, capability == Capability::Pure, site, |_| {
+                    self.shared
+                        .host
+                        .tools
+                        .invoke(&handler, &args, &self.shared.compiled.root, site)
+                        .and_then(|value| value.to_json(site))
+                        .map_err(|error| error.to_string())
+                })?
+                .map_err(|error| Error::at(site, error))?;
             Value::from_json(result)
         } else if let Some(cassette) = &self.shared.host.cassette {
             let input = json!({
@@ -214,7 +220,10 @@ impl Context {
                     self.durable_exchange("model", &input, false, site, |remaining| {
                         let requested = payload["max_tokens"].as_u64().unwrap_or(remaining);
                         payload["max_tokens"] = requested.min(remaining).into();
-                        provider.as_ref().ok_or_else(|| "no model provider configured".to_string())?.complete(payload)
+                        provider
+                            .as_ref()
+                            .ok_or_else(|| "no model provider configured".to_string())?
+                            .complete(payload)
                     })?
                 } else if let Some(cassette) = &cassette {
                     cassette.exchange("model", payload.clone(), || {

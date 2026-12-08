@@ -6,7 +6,10 @@ use super::{
     CompiledProgram,
 };
 use crate::kernel::{
-    durable::{digest, Charge, DurablePolicy, DurableSession, DurableSpec, DurableStore, Finish, JobRecord, JobStatus, DURABLE_VERSION},
+    durable::{
+        digest, Charge, DurablePolicy, DurableSession, DurableSpec, DurableStore, Finish,
+        JobRecord, JobStatus, DURABLE_VERSION,
+    },
     ErrorClass, JobId, KernelError, KernelResult, RunService,
 };
 use std::{
@@ -93,19 +96,53 @@ impl Engine {
     }
     /// Durable mode has its own versioned identity ledger. Do not mix it with
     /// the positional v1 cassette or legacy checkpoint files.
-    pub fn durable_spec(&self, entry: &str, args: &[Value], policy: DurablePolicy) -> KernelResult<DurableSpec> {
-        if self.checkpoint_path.is_some() || self.resume_path.is_some() || self.host.cassette.is_some() {
-            return Err(KernelError::new(ErrorClass::InvalidInput, "durable mode cannot use legacy checkpoint/cassette files"));
+    pub fn durable_spec(
+        &self,
+        entry: &str,
+        args: &[Value],
+        policy: DurablePolicy,
+    ) -> KernelResult<DurableSpec> {
+        if self.checkpoint_path.is_some()
+            || self.resume_path.is_some()
+            || self.host.cassette.is_some()
+        {
+            return Err(KernelError::new(
+                ErrorClass::InvalidInput,
+                "durable mode cannot use legacy checkpoint/cassette files",
+            ));
         }
-        self.compiled.entry_parameters(entry)
+        self.compiled
+            .entry_parameters(entry)
             .map_err(|_| KernelError::new(ErrorClass::InvalidInput, "invalid workflow entry"))?;
         let site = &self.compiled.program.functions[entry].site;
-        let values = args.iter().map(|value| value.to_json(site))
+        let values = args
+            .iter()
+            .map(|value| value.to_json(site))
             .collect::<Result<Vec<_>>>()
-            .map_err(|_| KernelError::new(ErrorClass::InvalidInput, "durable arguments must be JSON values"))?;
-        let provider = self.host.provider.as_ref().map(|provider| provider.durable_identity()
-            .ok_or_else(|| KernelError::new(ErrorClass::InvalidInput, "provider has no stable durable identity"))).transpose()?;
-        let approvals = self.host.approved_capabilities.as_ref().map(|set| set.iter().map(|cap| cap.name()).collect::<Vec<_>>());
+            .map_err(|_| {
+                KernelError::new(
+                    ErrorClass::InvalidInput,
+                    "durable arguments must be JSON values",
+                )
+            })?;
+        let provider = self
+            .host
+            .provider
+            .as_ref()
+            .map(|provider| {
+                provider.durable_identity().ok_or_else(|| {
+                    KernelError::new(
+                        ErrorClass::InvalidInput,
+                        "provider has no stable durable identity",
+                    )
+                })
+            })
+            .transpose()?;
+        let approvals = self
+            .host
+            .approved_capabilities
+            .as_ref()
+            .map(|set| set.iter().map(|cap| cap.name()).collect::<Vec<_>>());
         let configuration = serde_json::json!({
             "runtime": env!("CARGO_PKG_VERSION"),
             "root": self.compiled.root,
@@ -120,8 +157,12 @@ impl Engine {
         Ok(DurableSpec {
             version: DURABLE_VERSION,
             source_digest: digest(format!("{:?}", self.compiled.program).as_bytes()),
-            invocation_digest: digest(&serde_json::to_vec(&(entry, values)).map_err(|_| KernelError::new(ErrorClass::InvalidInput, "invalid durable invocation"))?),
-            configuration_digest: digest(&serde_json::to_vec(&configuration).map_err(|_| KernelError::new(ErrorClass::InvalidInput, "invalid durable configuration"))?),
+            invocation_digest: digest(&serde_json::to_vec(&(entry, values)).map_err(|_| {
+                KernelError::new(ErrorClass::InvalidInput, "invalid durable invocation")
+            })?),
+            configuration_digest: digest(&serde_json::to_vec(&configuration).map_err(|_| {
+                KernelError::new(ErrorClass::InvalidInput, "invalid durable configuration")
+            })?),
             steps: self.limits.steps as u64,
             tasks: self.limits.tasks as u64,
             tool_calls: self.limits.tool_calls as u64,
@@ -142,7 +183,10 @@ impl Engine {
         suspend_ms: Option<u64>,
     ) -> KernelResult<DurableExecution> {
         if suspend_ms.is_some_and(|value| value > 86_400_000) {
-            return Err(KernelError::new(ErrorClass::InvalidInput, "suspension must be at most one day"));
+            return Err(KernelError::new(
+                ErrorClass::InvalidInput,
+                "suspension must be at most one day",
+            ));
         }
         let spec = self.durable_spec(entry, &args, policy)?;
         let session = store.claim(id, &spec)?;
@@ -176,13 +220,26 @@ impl Engine {
                         });
                         (Finish::Success(report), Some(execution), None)
                     }
-                    Err(_) => (Finish::Failed(ErrorClass::SensitivePayload), None, Some(KernelError::new(ErrorClass::SensitivePayload, "durable result must be JSON serializable"))),
+                    Err(_) => (
+                        Finish::Failed(ErrorClass::SensitivePayload),
+                        None,
+                        Some(KernelError::new(
+                            ErrorClass::SensitivePayload,
+                            "durable result must be JSON serializable",
+                        )),
+                    ),
                 }
             }
-            Ok(Err(error)) if error.fatal && error.message == "durable workflow suspended" => (Finish::Suspended, None, None),
+            Ok(Err(error)) if error.fatal && error.message == "durable workflow suspended" => {
+                (Finish::Suspended, None, None)
+            }
             Ok(Err(error)) => {
                 let class = durable_error_class(&error);
-                (Finish::Failed(class), None, Some(KernelError::new(class, error.to_string())))
+                (
+                    Finish::Failed(class),
+                    None,
+                    Some(KernelError::new(class, error.to_string())),
+                )
             }
             Err(error) => (Finish::Failed(error.class), None, Some(error)),
         };
@@ -192,11 +249,22 @@ impl Engine {
             let class = match record.status {
                 JobStatus::Blocked => ErrorClass::Conflict,
                 JobStatus::Cancelled => ErrorClass::Cancelled,
-                _ => failure.as_ref().map_or(ErrorClass::Execution, |error| error.class),
+                _ => failure
+                    .as_ref()
+                    .map_or(ErrorClass::Execution, |error| error.class),
             };
-            return Err(KernelError::new(class, format!("durable job {} is {:?}; inspect its journal and effects", id, record.status)));
+            return Err(KernelError::new(
+                class,
+                format!(
+                    "durable job {} is {:?}; inspect its journal and effects",
+                    id, record.status
+                ),
+            ));
         }
-        Ok(DurableExecution { job: record, execution })
+        Ok(DurableExecution {
+            job: record,
+            execution,
+        })
     }
 
     pub fn run(&self, entry: &str, args: Vec<Value>) -> Result<Execution> {
@@ -204,26 +272,49 @@ impl Engine {
         let fingerprint = self.compiled.fingerprint();
         let site = self.compiled.program.functions[entry].site.clone();
         let resume: Option<Checkpoint> = if let Some(session) = &self.durable {
-            session.checkpoint().map_err(|error| durable_error(&site, error))?
-                .map(|value| serde_json::from_value(value).map_err(|error| Error::at(&site, format!("invalid durable checkpoint: {error}"))))
+            session
+                .checkpoint()
+                .map_err(|error| durable_error(&site, error))?
+                .map(|value| {
+                    serde_json::from_value(value).map_err(|error| {
+                        Error::at(&site, format!("invalid durable checkpoint: {error}"))
+                    })
+                })
                 .transpose()?
         } else {
-            self.resume_path.as_ref().map(|path| {
-                let bytes = std::fs::read(path).map_err(|error| Error::at(&site, format!("cannot read checkpoint: {error}")))?;
-                serde_json::from_slice(&bytes).map_err(|error| Error::at(&site, format!("invalid checkpoint: {error}")))
-            }).transpose()?
+            self.resume_path
+                .as_ref()
+                .map(|path| {
+                    let bytes = std::fs::read(path).map_err(|error| {
+                        Error::at(&site, format!("cannot read checkpoint: {error}"))
+                    })?;
+                    serde_json::from_slice(&bytes)
+                        .map_err(|error| Error::at(&site, format!("invalid checkpoint: {error}")))
+                })
+                .transpose()?
         };
         if let Some(state) = &resume {
             if state.version != 1 {
-                return Err(Error::at(&site, format!("unsupported checkpoint version {}", state.version)));
+                return Err(Error::at(
+                    &site,
+                    format!("unsupported checkpoint version {}", state.version),
+                ));
             }
             if state.entry != entry || state.fingerprint != fingerprint {
-                return Err(Error::at(&site, "checkpoint does not match this workflow source"));
+                return Err(Error::at(
+                    &site,
+                    "checkpoint does not match this workflow source",
+                ));
             }
         }
         let segment = resume.as_ref().map_or(0, |state| state.next_statement);
         if let Some(session) = &self.durable {
-            if session.record().map_err(|error| durable_error(&site, error))?.segment != segment as u64 {
+            if session
+                .record()
+                .map_err(|error| durable_error(&site, error))?
+                .segment
+                != segment as u64
+            {
                 return Err(Error::at(&site, "durable checkpoint segment mismatch"));
             }
         }
@@ -405,16 +496,36 @@ impl Context {
 
     fn next_effect_key(&self) -> String {
         let index = self.effect_counter.fetch_add(1, Ordering::Relaxed);
-        if self.effect_path.is_empty() { index.to_string() } else { format!("{}/{index}", self.effect_path) }
+        if self.effect_path.is_empty() {
+            index.to_string()
+        } else {
+            format!("{}/{index}", self.effect_path)
+        }
     }
 
     pub(crate) fn durable_exchange(
-        &self, kind: &str, request: &serde_json::Value, repeatable: bool, site: &Site,
+        &self,
+        kind: &str,
+        request: &serde_json::Value,
+        repeatable: bool,
+        site: &Site,
         action: impl FnOnce(u64) -> std::result::Result<serde_json::Value, String>,
     ) -> Result<std::result::Result<serde_json::Value, String>> {
-        let session = self.shared.durable.as_ref().ok_or_else(|| Error::at(site, "durable session missing"))?;
+        let session = self
+            .shared
+            .durable
+            .as_ref()
+            .ok_or_else(|| Error::at(site, "durable session missing"))?;
         let key = self.next_effect_key();
-        session.exchange(self.shared.segment.load(Ordering::Acquire) as u64, &key, kind, request, repeatable, action)
+        session
+            .exchange(
+                self.shared.segment.load(Ordering::Acquire) as u64,
+                &key,
+                kind,
+                request,
+                repeatable,
+                action,
+            )
             .map_err(|error| durable_error(site, error))
     }
 
@@ -432,7 +543,9 @@ impl Context {
             return Err(error);
         }
         if let Some(session) = &self.shared.durable {
-            session.charge(Charge::Step).map_err(|error| durable_error(site, error))?;
+            session
+                .charge(Charge::Step)
+                .map_err(|error| durable_error(site, error))?;
         }
         let fuel = &self.shared.fuel;
         let mut remaining = fuel.load(Ordering::Relaxed);
@@ -558,7 +671,9 @@ impl Context {
             }
             ExprKind::Unary(op, e) if op == "spawn" => {
                 if let Some(session) = &self.shared.durable {
-                    session.charge(Charge::Task).map_err(|error| durable_error(s, error))?;
+                    session
+                        .charge(Charge::Task)
+                        .map_err(|error| durable_error(s, error))?;
                 }
                 let task: TaskState = Arc::new((
                     Mutex::new(None),
@@ -693,13 +808,16 @@ impl Context {
             shared: self.shared.clone(),
             scopes: vec![BTreeMap::new()],
             depth: self.depth + 1,
-            checkpoint_block: n == self.shared.entry && (self.shared.durable.is_none() || self.depth == 0),
+            checkpoint_block: n == self.shared.entry
+                && (self.shared.durable.is_none() || self.depth == 0),
             effect_path: self.effect_path.clone(),
             effect_counter: self.effect_counter.clone(),
         };
         // Resume restores the complete saved parameter scope. Do not evaluate
         // default arguments again after a durable checkpoint.
-        let resume_parameters = self.shared.durable.is_some() && self.depth == 0 && n == self.shared.entry
+        let resume_parameters = self.shared.durable.is_some()
+            && self.depth == 0
+            && n == self.shared.entry
             && self.shared.resume.lock().unwrap().is_some();
         if !resume_parameters {
             child.bind_params(&f.params, args, s)?;
@@ -939,7 +1057,10 @@ impl Context {
     fn save_checkpoint(&self, label: &str, next_statement: usize, site: &Site) -> Result<()> {
         let mut operation = Operation::begin(&self.shared.host, "checkpoint", label, "", site);
         if self.shared.durable.is_none() && self.shared.checkpoint_path.is_none() {
-            return Err(Error::at(site, "checkpoint statement requires --checkpoint <path>"));
+            return Err(Error::at(
+                site,
+                "checkpoint statement requires --checkpoint <path>",
+            ));
         }
         if self
             .shared
@@ -992,8 +1113,11 @@ impl Context {
                 .map_or(0, |cassette| cassette.cursor()),
         };
         if let Some(session) = &self.shared.durable {
-            let state = serde_json::to_value(&checkpoint).map_err(|error| Error::at(site, format!("cannot encode durable checkpoint: {error}")))?;
-            session.commit_checkpoint(next_statement as u64, &state, self.shared.suspend_ms)
+            let state = serde_json::to_value(&checkpoint).map_err(|error| {
+                Error::at(site, format!("cannot encode durable checkpoint: {error}"))
+            })?;
+            session
+                .commit_checkpoint(next_statement as u64, &state, self.shared.suspend_ms)
                 .map_err(|error| durable_error(site, error))?;
             self.shared.segment.store(next_statement, Ordering::Release);
             self.effect_counter.store(0, Ordering::Release);
@@ -1005,7 +1129,11 @@ impl Context {
             }
             return Ok(());
         }
-        let path = self.shared.checkpoint_path.as_ref().expect("legacy checkpoint path checked");
+        let path = self
+            .shared
+            .checkpoint_path
+            .as_ref()
+            .expect("legacy checkpoint path checked");
         let parent = path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
@@ -1099,9 +1227,13 @@ impl Context {
                         return Err(durable_error(s, KernelError::new(ErrorClass::SensitivePayload, "durable env() permits CAMEL_LM_MODEL only; do not journal secret environment values")));
                     }
                     let input = serde_json::json!({"name":name,"default":default.to_json(s)?});
-                    let value = self.durable_exchange("environment", &input, true, s, |_| {
-                        Ok(serde_json::Value::String(std::env::var(&name).unwrap_or_else(|_| default.display())))
-                    })?.map_err(|error| Error::at(s, error))?;
+                    let value = self
+                        .durable_exchange("environment", &input, true, s, |_| {
+                            Ok(serde_json::Value::String(
+                                std::env::var(&name).unwrap_or_else(|_| default.display()),
+                            ))
+                        })?
+                        .map_err(|error| Error::at(s, error))?;
                     Ok(Value::from_json(value))
                 } else if let Some(cassette) = &self.shared.host.cassette {
                     let recorded = cassette
@@ -1204,9 +1336,13 @@ impl Context {
                         .as_secs() as i64)
                 };
                 if self.shared.durable.is_some() {
-                    let value = self.durable_exchange("clock", &serde_json::Value::Null, true, s, |_| {
-                        now().map(serde_json::Value::from).map_err(|error| error.to_string())
-                    })?.map_err(|error| Error::at(s, error))?;
+                    let value = self
+                        .durable_exchange("clock", &serde_json::Value::Null, true, s, |_| {
+                            now()
+                                .map(serde_json::Value::from)
+                                .map_err(|error| error.to_string())
+                        })?
+                        .map_err(|error| Error::at(s, error))?;
                     Ok(Value::from_json(value))
                 } else if let Some(cassette) = &self.shared.host.cassette {
                     let value = cassette
@@ -1327,13 +1463,15 @@ impl Context {
                 );
                 let audio = if self.shared.durable.is_some() {
                     let input = serde_json::json!({"seconds":duration,"save":self.shared.host.save_recording});
-                    let value = self.durable_exchange("microphone", &input, false, s, |_| {
-                        let audio = (self.shared.host.recorder)(duration)?;
-                        if let Some(path) = &self.shared.host.save_recording {
-                            audio.save_wav(path).map_err(|error| error.to_string())?;
-                        }
-                        Ok(serde_json::json!({"format":audio.format,"data":audio.data_base64}))
-                    })?.map_err(|error| Error::at(s, error))?;
+                    let value = self
+                        .durable_exchange("microphone", &input, false, s, |_| {
+                            let audio = (self.shared.host.recorder)(duration)?;
+                            if let Some(path) = &self.shared.host.save_recording {
+                                audio.save_wav(path).map_err(|error| error.to_string())?;
+                            }
+                            Ok(serde_json::json!({"format":audio.format,"data":audio.data_base64}))
+                        })?
+                        .map_err(|error| Error::at(s, error))?;
                     crate::AudioInput {
                         path: PathBuf::new(),
                         format: value["format"].as_str().unwrap_or("wav").into(),
@@ -1354,12 +1492,13 @@ impl Context {
                 } else {
                     (self.shared.host.recorder)(duration).map_err(|e| Error::at(s, e))?
                 };
-                if self.shared.durable.is_none() && !self
-                    .shared
-                    .host
-                    .cassette
-                    .as_ref()
-                    .is_some_and(|c| c.is_replay())
+                if self.shared.durable.is_none()
+                    && !self
+                        .shared
+                        .host
+                        .cassette
+                        .as_ref()
+                        .is_some_and(|c| c.is_replay())
                 {
                     if let Some(path) = &self.shared.host.save_recording {
                         audio
@@ -1426,19 +1565,30 @@ impl Context {
 }
 
 fn durable_error(site: &Site, error: KernelError) -> Error {
-    let mut diagnostic = Error::at(site, format!("durable {:?}: {}", error.class, error.message));
+    let mut diagnostic = Error::at(
+        site,
+        format!("durable {:?}: {}", error.class, error.message),
+    );
     diagnostic.fatal = true;
     diagnostic
 }
 
 fn durable_error_class(error: &Error) -> ErrorClass {
-    if error.message.starts_with("durable Cancelled:") { ErrorClass::Cancelled }
-    else if error.message.starts_with("durable Deadline:") { ErrorClass::Deadline }
-    else if error.message.starts_with("durable Budget:") { ErrorClass::Budget }
-    else if error.message.starts_with("durable Conflict:") { ErrorClass::Conflict }
-    else if error.message.starts_with("durable Persistence:") { ErrorClass::Persistence }
-    else if error.message.starts_with("durable SensitivePayload:") { ErrorClass::SensitivePayload }
-    else { crate::kernel::service::classify(error) }
+    if error.message.starts_with("durable Cancelled:") {
+        ErrorClass::Cancelled
+    } else if error.message.starts_with("durable Deadline:") {
+        ErrorClass::Deadline
+    } else if error.message.starts_with("durable Budget:") {
+        ErrorClass::Budget
+    } else if error.message.starts_with("durable Conflict:") {
+        ErrorClass::Conflict
+    } else if error.message.starts_with("durable Persistence:") {
+        ErrorClass::Persistence
+    } else if error.message.starts_with("durable SensitivePayload:") {
+        ErrorClass::SensitivePayload
+    } else {
+        crate::kernel::service::classify(error)
+    }
 }
 
 struct LeaseHeartbeat {
@@ -1447,21 +1597,34 @@ struct LeaseHeartbeat {
 }
 
 impl LeaseHeartbeat {
-    fn start(session: DurableSession, cancellation: super::host::CancellationToken) -> KernelResult<Self> {
+    fn start(
+        session: DurableSession,
+        cancellation: super::host::CancellationToken,
+    ) -> KernelResult<Self> {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let signal = stop.clone();
-        let interval = std::time::Duration::from_millis((session.spec().policy.lease_ms / 3).clamp(10, 500));
-        let worker = thread::Builder::new().name("camel-durable-lease".into()).spawn(move || {
-            while !signal.load(Ordering::Acquire) {
-                match session.renew() {
-                    Ok(true) => cancellation.cancel(),
-                    Ok(false) => {}
-                    Err(_) => { cancellation.cancel(); break; }
+        let interval =
+            std::time::Duration::from_millis((session.spec().policy.lease_ms / 3).clamp(10, 500));
+        let worker = thread::Builder::new()
+            .name("camel-durable-lease".into())
+            .spawn(move || {
+                while !signal.load(Ordering::Acquire) {
+                    match session.renew() {
+                        Ok(true) => cancellation.cancel(),
+                        Ok(false) => {}
+                        Err(_) => {
+                            cancellation.cancel();
+                            break;
+                        }
+                    }
+                    thread::park_timeout(interval);
                 }
-                thread::park_timeout(interval);
-            }
-        }).map_err(|error| KernelError::new(ErrorClass::Persistence, error.to_string()))?;
-        Ok(Self { stop, worker: Some(worker) })
+            })
+            .map_err(|error| KernelError::new(ErrorClass::Persistence, error.to_string()))?;
+        Ok(Self {
+            stop,
+            worker: Some(worker),
+        })
     }
 }
 
