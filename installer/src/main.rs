@@ -1,4 +1,11 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod build_identity {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../build-support/identity.rs"
+    ));
+}
 mod ui;
 
 fn main() {
@@ -13,6 +20,7 @@ fn main() {
 
 fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    build_identity::handle_build_info(&args);
     let mut bundle = std::env::current_exe()?
         .parent()
         .ok_or("Missing executable parent.")?

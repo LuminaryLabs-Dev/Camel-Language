@@ -6,6 +6,47 @@ fn root() -> std::path::PathBuf {
         .into()
 }
 #[test]
+fn cli_and_alias_report_cargo_build_identity() {
+    let directory = tempfile::tempdir().unwrap();
+    for (exe, component) in [
+        (env!("CARGO_BIN_EXE_camel"), "camel"),
+        (
+            env!("CARGO_BIN_EXE_camel-audio-runtime"),
+            "camel-audio-runtime",
+        ),
+    ] {
+        let path = directory.path().join(format!("{component}.json"));
+        let output = Command::new(exe)
+            .arg("--build-info")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let identity: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(identity["schema"], "camel.build-info.v1");
+        assert_eq!(identity["component"], component);
+        assert_eq!(identity["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(identity["rustc"], env!("CAMEL_BUILD_RUSTC"));
+        assert_eq!(identity["target"], env!("CAMEL_BUILD_TARGET"));
+        assert_eq!(
+            identity["sourceRevision"],
+            serde_json::json!(option_env!("CAMEL_BUILD_SOURCE"))
+        );
+        let version = Command::new(exe).arg("--version").output().unwrap();
+        assert!(version.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&version.stdout).trim(),
+            format!("Camel v.{}", env!("CARGO_PKG_VERSION"))
+        );
+    }
+}
+
+#[test]
 fn cli_runs_general_program_and_emits_only_valid_json() {
     let r = Command::new(env!("CARGO_BIN_EXE_camel"))
         .current_dir(root())

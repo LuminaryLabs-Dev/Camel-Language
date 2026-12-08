@@ -1025,7 +1025,7 @@ impl Studio {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
-                    RichText::new("CAMEL STUDIO  /  v.0.3.0")
+                    RichText::new(concat!("CAMEL STUDIO  /  v.", env!("CARGO_PKG_VERSION")))
                         .size(11.0)
                         .color(Color32::from_rgb(105, 113, 125)),
                 );
@@ -1381,7 +1381,7 @@ impl Studio {
     fn dialogs(&mut self, ctx: &egui::Context) {
         if self.about {
             egui::Window::new("About Camel Studio").collapsible(false).resizable(false).open(&mut self.about).show(ctx,|ui|{
-                ui.heading("Camel Studio");ui.label("v.0.3.0 • native Camel code editor");ui.separator();
+                ui.heading("Camel Studio");ui.label(concat!("v.", env!("CARGO_PKG_VERSION"), " • native Camel code editor"));ui.separator();
                 ui.label("Edit a script, configure its inputs, and inspect workflow results.");ui.label("Ctrl+O: open script\nCtrl+F5: validate\nF5: run • Shift+F5: stop");ui.separator();
                 ui.label("Stop ends the active run. Completed file writes are not undone.\nIt does not unload models or stop LM Studio.\nFinish recording ends an open capture.\nValidate checks setup without starting a run. Workflows use this computer's permissions.");
             });
