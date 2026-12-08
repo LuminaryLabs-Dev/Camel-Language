@@ -1,6 +1,6 @@
 // Shared by CLI, compatibility alias, Studio and Setup. A plain developer build
 // can report an unknown source; verified packaging rejects unknown or stale IDs.
-fn handle_build_info(args: &[String]) {
+pub(super) fn handle_build_info(args: &[String]) {
     if !args.first().is_some_and(|arg| arg == "--build-info") {
         return;
     }

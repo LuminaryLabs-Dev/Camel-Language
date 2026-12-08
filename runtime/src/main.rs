@@ -11,10 +11,7 @@ use std::{
 };
 
 mod build_identity {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../build-support/identity.rs"
-    ));
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../build-support/identity.rs"));
 }
 
 fn main() {
@@ -563,10 +560,11 @@ fn options(args: Vec<String>) -> Result<Options, String> {
 }
 fn help() {
     println!(
-        concat!(
-            "Camel v.",
-            env!("CARGO_PKG_VERSION"),
-            r#" — source-backed agent programming language
+        "Camel v.{} — source-backed agent programming language",
+        env!("CARGO_PKG_VERSION")
+    );
+    println!(
+        r#"
 
   camel --build-info <output.json>
   camel check <file.camel>
@@ -592,7 +590,6 @@ continues from the cassette position saved in the checkpoint.
 --gui launches Camel Studio; set CAMEL_STUDIO_PATH to select its executable.
 --update opens setup from a local extracted distribution (defaults to the current folder); it does not use the internet.
 The camel-audio-runtime executable is an alias for this same interpreter."#
-        )
     );
 }
 

@@ -10,10 +10,7 @@ fn cli_and_alias_report_cargo_build_identity() {
     let directory = tempfile::tempdir().unwrap();
     for (exe, component) in [
         (env!("CARGO_BIN_EXE_camel"), "camel"),
-        (
-            env!("CARGO_BIN_EXE_camel-audio-runtime"),
-            "camel-audio-runtime",
-        ),
+        (env!("CARGO_BIN_EXE_camel-audio-runtime"), "camel-audio-runtime"),
     ] {
         let path = directory.path().join(format!("{component}.json"));
         let output = Command::new(exe)

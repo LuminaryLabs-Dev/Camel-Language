@@ -7,6 +7,7 @@ See [installation instructions](../docs/INSTALLATION.md).
 ## Build
 
 ```powershell
+./scripts/set-build-context.ps1 -InstallToolchain
 cargo build --release --manifest-path runtime/Cargo.toml --locked
 cargo build --release --manifest-path installer/Cargo.toml --locked
 # Optional native IDE:
@@ -14,7 +15,7 @@ cargo build --release --manifest-path studio/Cargo.toml --locked
 pwsh ./scripts/package-preview.ps1 -IncludeStudio
 ```
 
-Archive names include OS and architecture. Use `-Target <Rust triple>` for explicitly targeted builds; build all selected crates for that target first. Windows MSVC, Linux GNU, and macOS targets support x86_64 or aarch64 packaging. Each archive must contain binaries compiled for its target. The current 0.3.0 candidate targets Windows only; its distribution workflow builds and verifies the Windows artifact and does not publish releases or change repository visibility.
+Archive names include OS and architecture. Verified packaging requires a clean full-history checkout, Python 3.11+, the pinned compiler and native executables whose `--build-info` reports the current source, version and target. See the installation guide for the build receipt contract. The current 0.3.0 candidate targets Windows only; its distribution workflow builds and verifies the Windows artifact and does not publish releases or change repository visibility.
 
 ## Ownership and failure behavior
 

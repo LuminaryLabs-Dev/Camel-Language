@@ -1,21 +1,30 @@
 name: Camel runtime
 on:
   push:
-    paths: [".gitattributes", "runtime/**", "studio/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", "scripts/stress-camel-0.3.ps1", ".github/workflows/runtime.yml"]
+    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", "scripts/stress-camel-0.3.ps1", "scripts/verify-build.py", "scripts/tests/**", ".github/workflows/runtime.yml"]
   pull_request:
-    paths: [".gitattributes", "runtime/**", "studio/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", "scripts/stress-camel-0.3.ps1", ".github/workflows/runtime.yml"]
+    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", "scripts/stress-camel-0.3.ps1", "scripts/verify-build.py", "scripts/tests/**", ".github/workflows/runtime.yml"]
   workflow_dispatch:
 jobs:
   conformance:
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          fetch-depth: 0
+      - name: Install Linux runtime dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Select pinned Rust and bind build to clean checkout
+        shell: pwsh
+        run: ./scripts/set-build-context.ps1 -InstallToolchain
       - run: cargo fmt --manifest-path runtime/Cargo.toml --check
       - run: cargo clippy --manifest-path runtime/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo test --manifest-path runtime/Cargo.toml --locked
@@ -30,7 +39,21 @@ jobs:
       - run: cargo run --manifest-path runtime/Cargo.toml --locked -- check Camel/examples/audio_note_summarizer.camel
       - run: cargo run --manifest-path runtime/Cargo.toml --locked -- Camel/examples/programming_core.camel --json -- 6
       - run: cargo run --manifest-path runtime/Cargo.toml --locked -- check Camel/examples/orchestration.camel
+      - name: Verify source and identity checker regression fixtures
+        run: python -B -m unittest discover -s scripts/tests -v
+      - name: Verify real lock generation and pinned source digests in fresh checkouts
+        shell: pwsh
+        run: |
+          $camel = Join-Path $PWD $(if ($IsWindows) { 'runtime/target/debug/camel.exe' } else { 'runtime/target/debug/camel' })
+          python -B scripts/verify-build.py source --camel $camel --output (Join-Path $env:RUNNER_TEMP 'source-verification.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Source reproducibility verification failed.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Camel-Source-Verification-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.temp }}/source-verification.json
+          if-no-files-found: error
       - name: Validate shipped stress script without inference
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
           CAMEL_LM_ENDPOINT: http://127.0.0.1:1
@@ -43,9 +66,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Select pinned Rust and bind build to clean checkout
+        shell: pwsh
+        run: ./scripts/set-build-context.ps1 -InstallToolchain
       - run: cargo fmt --manifest-path studio/Cargo.toml --check
       - run: cargo clippy --manifest-path studio/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo test --manifest-path studio/Cargo.toml --locked
