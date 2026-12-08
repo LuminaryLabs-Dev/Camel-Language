@@ -109,6 +109,7 @@ def agent_replay(camel, destination, work):
 def assert_installed(destination, manifest):
     receipt = read_json(destination / "INSTALLATION.json")
     require(receipt["version"] == manifest["version"], "Installation version mismatch")
+    require(destination.samefile(Path(receipt["destination"])), "Installation receipt points at a different directory")
     require(receipt["managedFiles"] == manifest["files"], "Installation ownership mismatch")
     for entry in manifest["files"]:
         require(digest(destination / entry["path"]) == entry["sha256"], f"Installed bytes changed: {entry['path']}")
@@ -126,7 +127,8 @@ def lifecycle(bundle, destination, candidate, output):
     destination = destination.resolve()
     assert_installed(destination, manifest)
     with tempfile.TemporaryDirectory(prefix="camel-lifecycle-") as tmp:
-        work = Path(tmp)
+        # Windows TEMP may use an 8.3 alias while Setup canonicalizes the parent.
+        work = Path(tmp).resolve(strict=True)
         home = work / "user-data"
         home.mkdir()
         data = home / "personal.txt"
@@ -138,51 +140,77 @@ def lifecycle(bundle, destination, candidate, output):
         require(not destination.exists(), "Clean uninstall left the installation folder")
         run([setup, "--bundle", bundle, "--uninstall-from", destination, "--no-path"], cwd=work, env=env)
         target = work / "path-enabled-install"
-        bin_path = str(target / "bin")
-        unrelated = str(work / "unrelated-bin")
+        # Exercise literal expandable entries and trailing separators as well
+        # as the canonical path spelling reported by the native installer.
+        unrelated = str(work / "unrelated-bin") + r";%USERPROFILE%\camel-fixture;;"
         with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as key:
             try:
                 original = winreg.QueryValueEx(key, "Path")
             except FileNotFoundError:
                 original = None
 
-            def set_path(value):
-                winreg.SetValueEx(key, "Path", 0, winreg.REG_SZ, value)
+            def set_path(value, kind):
+                winreg.SetValueEx(key, "Path", 0, kind, value)
 
-            def get_path():
-                return winreg.QueryValueEx(key, "Path")[0]
+            def assert_path(expected, kind, message):
+                actual = winreg.QueryValueEx(key, "Path")
+                require(actual == (expected, kind),
+                        f"{message}: expected {expected!r} (type {kind}), got {actual!r}")
 
             try:
-                set_path(unrelated)
+                set_path(unrelated, winreg.REG_EXPAND_SZ)
                 run([setup, "--bundle", bundle, "--install-to", target], cwd=work, env=env)
-                require(assert_installed(target, manifest)["windowsPathOwned"], "New PATH entry was not recorded as owned")
-                require(get_path() == unrelated + ";" + bin_path, "PATH entry was not appended exactly once")
+                receipt = assert_installed(target, manifest)
+                require(receipt["windowsPathOwned"], "New PATH entry was not recorded as owned")
+                bin_path = str(Path(receipt["destination"]) / "bin")
+                require(Path(bin_path).samefile(target / "bin"), "PATH entry points at the wrong bin directory")
+                expected = unrelated + ";" + bin_path
+                assert_path(expected, winreg.REG_EXPAND_SZ, "PATH entry was not appended exactly once")
+                # A second PATH-enabled upgrade must not duplicate the entry.
+                run([setup, "--bundle", bundle, "--install-to", target], cwd=work, env=env)
+                require(assert_installed(target, manifest)["windowsPathOwned"], "Upgrade lost PATH ownership")
+                assert_path(expected, winreg.REG_EXPAND_SZ, "PATH-enabled upgrade changed raw PATH")
                 run([setup, "--bundle", bundle, "--install-to", target, "--no-path"], cwd=work, env=env)
                 require(assert_installed(target, manifest)["windowsPathOwned"], "Upgrade lost PATH ownership")
-                require(get_path() == unrelated + ";" + bin_path, "Upgrade changed unrelated PATH")
+                assert_path(expected, winreg.REG_EXPAND_SZ, "No-PATH upgrade changed raw PATH")
                 modified = target / "README.md"
                 original_bytes = modified.read_bytes()
                 modified.write_bytes(b"modified by user")
                 run([setup, "--bundle", bundle, "--uninstall-from", target], cwd=work, env=env, failure=True)
                 require(modified.read_bytes() == b"modified by user" and (target / "bin/camel.exe").is_file(), "Failed uninstall changed installation")
-                require(get_path() == unrelated + ";" + bin_path, "Failed uninstall changed PATH")
+                assert_path(expected, winreg.REG_EXPAND_SZ, "Failed uninstall changed raw PATH")
                 modified.write_bytes(original_bytes)
                 user_file = target / "personal.txt"
                 user_file.write_bytes(b"keep unowned file")
                 run([setup, "--bundle", bundle, "--uninstall-from", target], cwd=work, env=env)
                 require(user_file.read_bytes() == b"keep unowned file", "Uninstall removed personal data")
                 require(not (target / "INSTALLATION.json").exists() and not (target / "bin/camel.exe").exists(), "Managed files remain")
-                require(get_path() == unrelated, "Owned PATH entry was not removed cleanly")
+                assert_path(unrelated, winreg.REG_EXPAND_SZ, "Owned PATH entry was not removed cleanly")
                 run([setup, "--bundle", bundle, "--uninstall-from", target], cwd=work, env=env, failure=True)
                 require(user_file.read_bytes() == b"keep unowned file", "Repeated uninstall changed unrelated folder")
                 user_file.unlink()
                 # A PATH entry present before installation is not owned by Camel.
-                set_path(unrelated + ";" + bin_path)
+                # A literal REG_SZ entry is preserved without being rewritten.
+                preexisting = str(work / "unrelated-bin") + ";" + bin_path
+                set_path(preexisting, winreg.REG_SZ)
                 run([setup, "--bundle", bundle, "--install-to", target], cwd=work, env=env)
                 require(not assert_installed(target, manifest)["windowsPathOwned"], "Pre-existing PATH entry incorrectly claimed")
                 run([setup, "--bundle", bundle, "--uninstall-from", target], cwd=work, env=env)
-                require(get_path() == unrelated + ";" + bin_path, "Uninstall removed a pre-existing PATH entry")
+                assert_path(preexisting, winreg.REG_SZ, "Uninstall removed a pre-existing PATH entry")
                 require(not target.exists(), "Clean uninstall left managed files")
+
+                # A fresh literal PATH also round-trips, including --no-path.
+                literal = str(work / "literal-bin")
+                set_path(literal, winreg.REG_SZ)
+                run([setup, "--bundle", bundle, "--install-to", target], cwd=work, env=env)
+                literal_receipt = assert_installed(target, manifest)
+                require(literal_receipt["windowsPathOwned"], "Literal PATH ownership missing")
+                literal_bin = str(Path(literal_receipt["destination"]) / "bin")
+                require(Path(literal_bin).samefile(target / "bin"), "Literal PATH target mismatch")
+                assert_path(literal + ";" + literal_bin, winreg.REG_SZ, "Literal PATH append mismatch")
+                run([setup, "--bundle", bundle, "--uninstall-from", target, "--no-path"], cwd=work, env=env)
+                require(not target.exists(), "No-PATH uninstall left managed files")
+                assert_path(literal + ";" + literal_bin, winreg.REG_SZ, "--no-path changed PATH")
             finally:
                 if original is None:
                     try:
@@ -193,7 +221,7 @@ def lifecycle(bundle, destination, candidate, output):
                     winreg.SetValueEx(key, "Path", 0, original[1], original[0])
         require(data.read_bytes() == b"keep user data", "External user data changed")
         require(not list(work.glob(".camel-uninstall-*")), "Unexpected uninstall recovery folder")
-    result = {"schema": "camel.native-lifecycle.v1", "sourceRevision": sealed["sourceRevision"], "version": build["version"], "target": build["target"], "archiveSha256": sealed["sha256"], "buildReceiptSha256": digest(bundle / "BUILD_RECEIPT.json"), "checks": {"priorCleanInstallAndUpgradeHashes": True, "agentReplay": True, "cleanUninstall": True, "repeatUninstall": True, "ownedPathRemoval": True, "preexistingPathPreserved": True, "modifiedFileRefused": True, "unownedFilePreserved": True, "externalUserDataPreserved": True}, "replay": replay, "scope": "Windows hosted native lifecycle; deterministic mock provider, not live inference"}
+    result = {"schema": "camel.native-lifecycle.v1", "sourceRevision": sealed["sourceRevision"], "version": build["version"], "target": build["target"], "archiveSha256": sealed["sha256"], "buildReceiptSha256": digest(bundle / "BUILD_RECEIPT.json"), "checks": {"priorCleanInstallAndUpgradeHashes": True, "agentReplay": True, "cleanUninstall": True, "repeatUninstall": True, "ownedPathRemoval": True, "preexistingPathPreserved": True, "modifiedFileRefused": True, "unownedFilePreserved": True, "externalUserDataPreserved": True, "rawPathTypePreserved": True, "repeatPathUpgrade": True, "noPathUninstallPreserved": True}, "replay": replay, "scope": "Windows hosted native lifecycle; deterministic mock provider, not live inference"}
     output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("PASS: native installation lifecycle, scoped PATH removal, and offline agent replay")
 

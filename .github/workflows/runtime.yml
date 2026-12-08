@@ -1,9 +1,9 @@
 name: Camel runtime
 on:
   push:
-    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", "scripts/stress-camel-0.3.ps1", "scripts/verify-build.py", "scripts/tests/**", ".github/workflows/runtime.yml"]
+    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", "scripts/stress-camel-0.3.ps1", "scripts/verify-build.py", "scripts/certify-release.py", "scripts/verify-installation.py", ".github/workflows/release-certification.yml", "scripts/tests/**", ".github/workflows/runtime.yml"]
   pull_request:
-    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", "scripts/stress-camel-0.3.ps1", "scripts/verify-build.py", "scripts/tests/**", ".github/workflows/runtime.yml"]
+    paths: [".gitattributes", "rust-toolchain.toml", "build-support/**", "scripts/set-build-context.ps1", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", "scripts/stress-camel-0.3.ps1", "scripts/verify-build.py", "scripts/certify-release.py", "scripts/verify-installation.py", ".github/workflows/release-certification.yml", "scripts/tests/**", ".github/workflows/runtime.yml"]
   workflow_dispatch:
 jobs:
   conformance:

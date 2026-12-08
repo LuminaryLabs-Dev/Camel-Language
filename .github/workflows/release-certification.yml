@@ -1,5 +1,9 @@
 name: Camel release certification
 on:
+  workflow_run:
+    workflows: ["Camel runtime", "Camel library manager", "Camel distributions"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       runtime_run:
@@ -17,24 +21,47 @@ on:
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: camel-certification-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
   certify:
+    # workflow_run is read-only and accepts only successful pushes from this
+    # repository's exact current main commit; never execute a PR checkout.
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha == github.sha && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Certify exact main revision without publishing
+        id: certify
         env:
           GH_TOKEN: ${{ github.token }}
           RUNTIME_RUN: ${{ inputs.runtime_run }}
           LIBRARY_RUN: ${{ inputs.library_run }}
           DISTRIBUTION_RUN: ${{ inputs.distribution_run }}
+        shell: bash
         run: |
-          python -B scripts/certify-release.py --runtime-run "$RUNTIME_RUN" --library-run "$LIBRARY_RUN" --distribution-run "$DISTRIBUTION_RUN" --output "$RUNNER_TEMP/RELEASE_MANIFEST.json"
+          set -euo pipefail
+          manifest="$RUNNER_TEMP/RELEASE_MANIFEST.json"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            python -B scripts/certify-release.py --auto --output "$manifest"
+          else
+            python -B scripts/certify-release.py --runtime-run "$RUNTIME_RUN" --library-run "$LIBRARY_RUN" --distribution-run "$DISTRIBUTION_RUN" --output "$manifest"
+          fi
+          if [ -f "$manifest" ]; then
+            echo "certified=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "certified=false" >> "$GITHUB_OUTPUT"
+            echo "Certification deferred: exact-revision prerequisites are not all green."
+          fi
       - uses: actions/upload-artifact@v4
+        if: steps.certify.outputs.certified == 'true'
         with:
           name: Camel-Release-Certification-${{ github.sha }}
           path: ${{ runner.temp }}/RELEASE_MANIFEST.json
