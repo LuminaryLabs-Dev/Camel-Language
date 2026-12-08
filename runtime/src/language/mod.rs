@@ -12,7 +12,7 @@ mod syntax;
 mod value;
 
 pub use analysis::{analyze_buffer, analyze_file, analyze_source, AnalysisResult};
-pub use eval::{Engine, Execution, Limits};
+pub use eval::{DurableExecution, Engine, Execution, Limits};
 pub use host::{
     CancellationToken, Capability, ExecutionEvent, Host, ModelProvider, ProviderCapabilities,
     ReplayCassette, ToolRegistry,

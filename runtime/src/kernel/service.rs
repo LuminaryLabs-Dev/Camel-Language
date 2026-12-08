@@ -23,6 +23,10 @@ impl RunService {
         })
     }
 
+    pub(crate) fn from_store(store: Store) -> Self {
+        Self { store }
+    }
+
     pub fn store(&self) -> &Store {
         &self.store
     }
@@ -245,7 +249,7 @@ impl Drop for TrackedRun {
     }
 }
 
-fn classify(error: &crate::language::Error) -> ErrorClass {
+pub(crate) fn classify(error: &crate::language::Error) -> ErrorClass {
     // Legacy errors are not typed. Match only known engine-owned diagnostics;
     // never serialize their arbitrary message text to the kernel.
     match error.message.as_str() {

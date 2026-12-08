@@ -394,7 +394,7 @@ impl DurableStore {
                     "not_executed"
                 }
             };
-            journal(tx, id, j!({"event":"reconciled","key":key,"decision":decision}));
+            journal(tx, id, j!({"event":"reconciled","key":key,"decision":decision}))?;
             if !uncertain(tx, id)? {
                 let current = read_job(tx, id)?;
                 let status = if current.cancel_requested {
@@ -742,11 +742,21 @@ impl DurableSession {
             } else {
                 match finish {
                     Finish::Success(value) => {
-                        self.verify_consumed(tx, job.segment)?;
-                        let (result, hash) = payload(&value)?;
+                        if self.verify_consumed(tx, job.segment).is_err() {
+                            set_status(tx, &self.id, JobStatus::Failed, now_ms(), Some(ErrorClass::Conflict))?;
+                            return read_job(tx, &self.id);
+                        }
+                        let (result, hash) = match payload(&value) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                set_status(tx, &self.id, JobStatus::Failed, now_ms(), Some(error.class))?;
+                                return read_job(tx, &self.id);
+                            }
+                        };
                         tx.execute("UPDATE durable_jobs SET result_json=?2,result_digest=?3 WHERE id=?1", params![self.id.as_str(), result, hash]).map_err(db)?;
                         (JobStatus::Succeeded, None, now_ms())
                     }
+                    Finish::Failed(ErrorClass::Cancelled) => (JobStatus::Cancelled, Some(ErrorClass::Cancelled), now_ms()),
                     Finish::Failed(class) => (JobStatus::Failed, Some(class), now_ms()),
                     Finish::Suspended => {
                         if job.checkpoint_digest.is_none() {
