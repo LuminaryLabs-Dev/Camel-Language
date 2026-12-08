@@ -1,3 +1,4 @@
+pub mod kernel;
 pub mod language;
 pub use camel_library_manager as libraries;
 
