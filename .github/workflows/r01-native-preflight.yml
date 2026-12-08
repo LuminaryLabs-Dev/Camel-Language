@@ -1,0 +1,39 @@
+name: R01 native preflight
+on:
+  push:
+    branches: [landmark/r01-native-preflight]
+permissions:
+  contents: read
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Format candidate with pinned rustfmt
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt
+          cargo fmt --manifest-path runtime/Cargo.toml
+          cargo fmt --manifest-path studio/Cargo.toml
+          echo 'R01_FORMAT_PATCH_BEGIN'
+          git diff --no-color -- runtime/src runtime/tests studio/src studio/tests
+          echo 'R01_FORMAT_PATCH_END'
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install native prerequisites
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev
+      - name: Select pinned compiler
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy
+      - name: Strict locked runtime Clippy
+        run: cargo clippy --manifest-path runtime/Cargo.toml --locked --all-targets -- -D warnings
+      - name: Run kernel acceptance and runtime tests
+        run: cargo test --manifest-path runtime/Cargo.toml --locked
