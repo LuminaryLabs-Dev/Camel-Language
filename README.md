@@ -1,6 +1,6 @@
 # Camel — v.0.3.0
 
-Camel is a programming language for agentic workflows. The current Windows source candidate and distributable identify as **v.0.3.0**. The hosted Windows CI gate remains open, so this candidate is not tagged or published as a release.
+Camel is a programming language for agentic workflows. The current Windows source candidate and distributable identify as **v.0.3.0**. An earlier [Windows Preview 3.0](https://github.com/LuminaryLabs-Dev/Camel-Language/releases/tag/Camel-Preview-3.0) was published on October 18, 2026. The later main-branch candidate has not passed all hosted CI gates. See [R00 stabilization](docs/production/R00-stabilization.md) for the current engineering checkpoint.
 
 ## Install and build
 

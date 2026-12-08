@@ -1,9 +1,9 @@
 name: Camel runtime
 on:
   push:
-    paths: ["runtime/**", "studio/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", ".github/workflows/runtime.yml"]
+    paths: [".gitattributes", "runtime/**", "studio/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", ".github/workflows/runtime.yml"]
   pull_request:
-    paths: ["runtime/**", "studio/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", ".github/workflows/runtime.yml"]
+    paths: [".gitattributes", "runtime/**", "studio/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", ".github/workflows/runtime.yml"]
   workflow_dispatch:
 jobs:
   conformance:

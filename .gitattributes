@@ -1,2 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Source-library pins and the generated lock refer to exact bytes.
+# Keep those bytes identical on Windows and Unix, including autocrlf checkouts.
+/libraries/Camel.lock text eol=lf
+/libraries/**/*.camel text eol=lf
