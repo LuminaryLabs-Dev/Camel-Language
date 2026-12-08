@@ -303,13 +303,27 @@ pub struct RunRecord {
     pub error: Option<ErrorClass>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct SecretRef {
     /// Name only; the kernel never resolves or persists secret values.
-    pub name: String,
+    name: String,
+}
+
+impl<'de> Deserialize<'de> for SecretRef {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            name: String,
+        }
+        Self::new(&Wire::deserialize(deserializer)?.name).map_err(serde::de::Error::custom)
+    }
 }
 
 impl SecretRef {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     pub fn new(name: &str) -> KernelResult<Self> {
         if name.is_empty()
             || name.len() > 128

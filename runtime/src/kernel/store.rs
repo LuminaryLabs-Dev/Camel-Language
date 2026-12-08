@@ -146,7 +146,8 @@ impl Store {
     }
 
     pub fn inspect(&self, id: &RunId) -> KernelResult<RunRecord> {
-        read_run(&self.lock()?, id)
+        let conn = self.lock()?;
+        read_run(&conn, id)
     }
 
     pub fn list(&self, limit: u32) -> KernelResult<Vec<RunRecord>> {
@@ -322,7 +323,8 @@ impl Store {
     /// Online SQLite snapshot; never copy a live WAL database as a raw file.
     /// Destination must not exist. The original DB is never replaced.
     pub fn backup(&self, destination: impl AsRef<Path>) -> KernelResult<()> {
-        snapshot(&self.lock()?, destination.as_ref())
+        let conn = self.lock()?;
+        snapshot(&conn, destination.as_ref())
     }
 
     pub fn restore(backup: impl AsRef<Path>, destination: impl AsRef<Path>) -> KernelResult<()> {
@@ -446,7 +448,7 @@ fn snapshot(conn: &Connection, destination: &Path) -> KernelResult<()> {
         let copy = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(db)?;
         integrity(&copy)?;
     }
-    std::fs::File::open(path).map_err(io)?.sync_all().map_err(io)?;
+    std::fs::OpenOptions::new().read(true).write(true).open(path).map_err(io)?.sync_all().map_err(io)?;
     temp.persist_noclobber(destination).map_err(|error| io(error.error))?;
     Ok(())
 }
