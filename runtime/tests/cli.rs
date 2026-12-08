@@ -181,6 +181,58 @@ fn cli_blocks_model_calls_without_explicit_run_approval() {
 }
 
 #[test]
+fn cli_pure_tools_need_no_approval_but_remain_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("pure.camel");
+    std::fs::write(
+        &source,
+        r#"tool int Count(string text){handler="text.length";} workflow int Main(){return Count("abc")+Count("de");}"#,
+    )
+    .unwrap();
+
+    let success = Command::new(env!("CARGO_BIN_EXE_camel"))
+        .arg(&source)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(
+        success.status.success(),
+        "{}",
+        String::from_utf8_lossy(&success.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&success.stdout).unwrap();
+    assert_eq!(json["value"], 5);
+    assert_eq!(json["usage"]["toolCalls"], 2);
+
+    let limited = Command::new(env!("CARGO_BIN_EXE_camel"))
+        .arg(&source)
+        .args(["--tool-calls", "1"])
+        .output()
+        .unwrap();
+    assert!(!limited.status.success());
+    assert!(String::from_utf8_lossy(&limited.stderr).contains("tool-call budget exhausted"));
+}
+
+#[test]
+fn cli_pure_tool_execution_does_not_authorize_file_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("effects.camel");
+    std::fs::write(
+        &source,
+        r#"tool int Count(string text){handler="text.length";} tool string Write(string path,string text){handler="files.write";} workflow Main(){assert(Count("a")==1);Write("blocked.txt","not authorized");}"#,
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_camel"))
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("approval required for capability 'file-write'"));
+    assert!(!dir.path().join("blocked.txt").exists());
+}
+
+#[test]
 fn replay_evaluation_reports_are_byte_stable() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("evaluate.camel");

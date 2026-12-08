@@ -169,6 +169,8 @@ Standard handlers:
 | --- | --- | --- |
 | `text.length` | `(string) -> int` | Pure |
 | `json.stringify` | `(any) -> string` | Pure |
+
+Run-level approval applies to external effects, not registered pure handlers. Pure tools still require valid arguments, applicable agent-policy authorization and remaining tool-call budgets. Trusted hosts must not register effectful callbacks as pure.
 | `files.read` | `(string relativePath) -> string` | FileRead |
 | `files.write` | `(string relativePath, string content) -> string` | FileWrite |
 | `http.get` | `(string URL) -> string` | Network |

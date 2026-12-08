@@ -268,6 +268,7 @@ impl ModelProvider for LmStudioClient {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Capability {
+    /// A trusted host handler with no external effects; still subject to tool budgets.
     Pure,
     FileRead,
     FileWrite,
@@ -539,10 +540,13 @@ impl Default for Host {
 
 impl Host {
     pub(crate) fn require_approval(&self, capability: Capability, site: &Site) -> Result<()> {
-        if self
-            .approved_capabilities
-            .as_ref()
-            .is_some_and(|approved| approved.contains(&capability))
+        // Approval gates external effects. Pure handlers are trusted registrations;
+        // agent policy, argument checks and tool budgets still apply independently.
+        if capability == Capability::Pure
+            || self
+                .approved_capabilities
+                .as_ref()
+                .is_some_and(|approved| approved.contains(&capability))
             || self.approved_capabilities.is_none()
         {
             Ok(())

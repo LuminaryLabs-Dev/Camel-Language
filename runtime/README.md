@@ -31,7 +31,7 @@ camel --gui [file.camel]
 camel library [list|search <query>|install <name>|update <name>|remove <name>|lock <name>...|verify-lock [path]|install-locked [path]]
 ```
 
-Effectful CLI runs require explicit `--approve` flags (repeat for each required capability): `model`, `microphone`, `file-read`, `file-write`, `network`, or `shell`. For example, `camel Camel/examples/agent_planner.camel --approve model -- "Plan a release"`. Use only the capabilities needed for the selected workflow; `check` needs none. Model approval does not approve external tool effects.
+Effectful CLI runs require explicit `--approve` flags (repeat for each required capability): `model`, `microphone`, `file-read`, `file-write`, `network`, or `shell`. For example, `camel Camel/examples/agent_planner.camel --approve model -- "Plan a release"`. Use only the capabilities needed for the selected workflow; `check` needs none. Model approval does not approve external tool effects. Registered pure tools such as `text.length` and `json.stringify` require no effect approval; they remain subject to agent policy and all applicable tool budgets. Embedded hosts must register effectful callbacks under their actual effect capability.
 
 `camel --gui` launches Camel Studio. The CLI searches for `camel-studio` beside itself, then in this repository's Studio build output using the CLI's matching debug/release profile first, then on `PATH`. Set `CAMEL_STUDIO_PATH` to select a specific executable. An optional `.camel` path is passed through to Studio.
 
