@@ -25,11 +25,13 @@ On Linux, install `libasound2-dev` and `pkg-config` before building CPAL. Linux 
 
 ```text
 camel check file.camel
-camel [run] file.camel [--workflow Main] [--json] [--trace] [--steps N] [--tool-calls N] [--tokens N] [--timeout-seconds N] [--checkpoint path|--resume path] [--record-cassette path|--replay-cassette path] [--evaluation-report path] -- [arguments]
-camel record file.camel [--seconds N|--until-enter] [--save-recording path] -- [arguments]
+camel [run] file.camel [--workflow Main] [--json] [--trace] [--steps N] [--tool-calls N] [--tokens N] [--timeout-seconds N] [--approve capability]... [--checkpoint path|--resume path] [--record-cassette path|--replay-cassette path] [--evaluation-report path] -- [arguments]
+camel record file.camel [--seconds N|--until-enter] [--save-recording path] [--approve capability]... -- [arguments]
 camel --gui [file.camel]
 camel library [list|search <query>|install <name>|update <name>|remove <name>|lock <name>...|verify-lock [path]|install-locked [path]]
 ```
+
+Effectful CLI runs require explicit `--approve` flags (repeat for each required capability): `model`, `microphone`, `file-read`, `file-write`, `network`, or `shell`. For example, `camel Camel/examples/agent_planner.camel --approve model -- "Plan a release"`. Use only the capabilities needed for the selected workflow; `check` needs none. Model approval does not approve external tool effects.
 
 `camel --gui` launches Camel Studio. The CLI searches for `camel-studio` beside itself, then in this repository's Studio build output using the CLI's matching debug/release profile first, then on `PATH`. Set `CAMEL_STUDIO_PATH` to select a specific executable. An optional `.camel` path is passed through to Studio.
 

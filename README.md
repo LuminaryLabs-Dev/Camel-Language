@@ -65,7 +65,7 @@ pwsh -File scripts/stress-camel-0.3.ps1 `
 
 Set `CAMEL_LM_ENDPOINT` to the server root or `/v1` URL. Set `CAMEL_LM_TOKEN` when the server requires authentication; set `CAMEL_LM_TIMEOUT_SECONDS` to change the per-request timeout (default 300 seconds). The script passes the five `-Model1` through `-Model5` values into `CAMEL_STRESS_MODEL_1` through `CAMEL_STRESS_MODEL_5` for the Camel process. Each ID must identify a model available from that endpoint. `-TokenBudget` limits total reported tokens for the run, `-TimeoutSeconds` limits the full run, and `-PromptChars` sets the shared input size. The five agents allow no tools.
 
-Use `-ValidateOnly` to run the offline exhaustion probes and compile the checked-in five-model program without making model requests. Increase `-PromptChars`, `-TokenBudget`, or `-TimeoutSeconds` to apply more load. The harness does not exercise checkpoint/resume, cassette replay, provenance handoffs, or library-lock behavior.
+Use `-ValidateOnly` to run the offline exhaustion probes and check the actual checked-in five-model program without making model requests. Live mode sets the five model IDs only for the run, restores the prior environment afterward, and explicitly approves model inference; it does not approve other external capabilities. Increase `-PromptChars`, `-TokenBudget`, or `-TimeoutSeconds` to apply more load. The harness does not exercise checkpoint/resume, cassette replay, provenance handoffs, or library-lock behavior.
 
 ## Repository packages
 

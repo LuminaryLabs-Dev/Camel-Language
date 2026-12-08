@@ -31,10 +31,16 @@ The three catalog-pinned source digests were also verified against GitHub-fetche
 
 ## Remaining R00 work
 
-- R00-01: candidate repair implemented; close only after strict hosted lock regeneration and regression tests pass.
-- R00-02: offline example coverage added; run all required hosted crate checks and resolve any newly exposed failures; live provider examples remain explicitly conditional.
+- R00-01: strict hosted lock regeneration and byte-preserving checkout regression tests passed on the first candidate; see the R00-02 receipt below.
+- R00-02: the first candidate passed runtime, Studio and library-manager checks; installer tests were still in progress at the recorded inspection. The follow-up fixes stale example commands and adds the offline stress-script gate. Acceptance requires the final checks on this follow-up; live provider examples remain explicitly conditional.
 - R00-03: all three pins inspected; cross-platform candidate checks, exact toolchain/version policy and source/binary identity still require acceptance.
 - R00-04: inventory historic snapshots and release links before cleanup; do not remove published artifacts in this pass.
 - R00-05: verify the new installer/upgrade gates, add uninstall and release-manifest evidence, then update release status and version only when the full landmark passes.
 
 Next action: inspect the hosted checks on the feature branch/PR, repair actual failures, and collect evidence. Do not start R01 or StitchLM S00 until R00 is accepted.
+
+## R00-02 — Test and example audit receipt (2026-12-08)
+
+Tested source: [ed8400889a6296bb2cf9e8d83513b8e3f73c476b](https://github.com/LuminaryLabs-Dev/Camel-Language/commit/ed8400889a6296bb2cf9e8d83513b8e3f73c476b). Hosted Windows runtime [conformance](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48088075610/job/147553948853): formatting, strict Clippy, 77 locked tests, strict source lock regeneration and offline sample output all passed. The new `advertised_examples_check_without_inference` test passed all nine checked-in entry examples; the integer-math module is loaded by the programming-core example. Both package [jobs](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48088075567) passed formatting, strict Clippy, 10 locked tests per OS and forced autocrlf checkout. Windows Studio formatting, strict Clippy and locked tests passed; its release build remained in progress at inspection. In the [distribution run](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48088075616/job/147553949506), all four crates' formatting and Clippy passed; installer tests remained in progress. These are exact-candidate observations, not evidence of the follow-up's CI outcome.
+
+Follow-up audit: correct missing explicit approvals in model/microphone/file examples; make the stress runner execute the actual maintained source rather than a copied template, scope the model ID environment changes, and exercise its offline validation mode in Windows CI. Mark recovered alpha LM Studio and recovery documentation historical; update the stale reference to the invalid planner. No historical distributions are deleted. The previous live stress path omitted model approval; it is repaired but not validated with five real models. This executor lacks Rust and PowerShell, so final execution evidence comes from hosted checks. No new release is claimed.

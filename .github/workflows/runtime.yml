@@ -1,9 +1,9 @@
 name: Camel runtime
 on:
   push:
-    paths: [".gitattributes", "runtime/**", "studio/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", ".github/workflows/runtime.yml"]
+    paths: [".gitattributes", "runtime/**", "studio/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", "scripts/stress-camel-0.3.ps1", ".github/workflows/runtime.yml"]
   pull_request:
-    paths: [".gitattributes", "runtime/**", "studio/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", ".github/workflows/runtime.yml"]
+    paths: [".gitattributes", "runtime/**", "studio/**", "packages/**", "libraries/**", "conformance/**", "docs/LANGUAGE_SPEC.md", "Camel/examples/**", "examples/**", "Camel/docs/AUDIO_NOTE_SUMMARIZER.md", "scripts/package-preview.ps1", "scripts/stress-camel-0.3.ps1", ".github/workflows/runtime.yml"]
   workflow_dispatch:
 jobs:
   conformance:
@@ -30,6 +30,12 @@ jobs:
       - run: cargo run --manifest-path runtime/Cargo.toml --locked -- check Camel/examples/audio_note_summarizer.camel
       - run: cargo run --manifest-path runtime/Cargo.toml --locked -- Camel/examples/programming_core.camel --json -- 6
       - run: cargo run --manifest-path runtime/Cargo.toml --locked -- check Camel/examples/orchestration.camel
+      - name: Validate shipped stress script without inference
+        shell: pwsh
+        env:
+          CAMEL_LM_ENDPOINT: http://127.0.0.1:1
+        run: |
+          ./scripts/stress-camel-0.3.ps1 -Camel ./runtime/target/debug/camel.exe -Model1 fixture-1 -Model2 fixture-2 -Model3 fixture-3 -Model4 fixture-4 -Model5 fixture-5 -ValidateOnly
   studio:
     strategy:
       matrix:

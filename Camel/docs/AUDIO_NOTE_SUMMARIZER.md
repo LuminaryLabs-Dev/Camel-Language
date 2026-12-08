@@ -13,7 +13,7 @@ This captures a recording and then transcribes it. It is **not continuous stream
 
 Use the v.0.3.0 source runtime or executable, not the recovered alpha binary. A default microphone must be available and operating-system recording permission enabled.
 
-The runtime provides generic audio input values and capture. Transcription and summarization prompts, agents, model defaults, and response records belong to the independently versioned `audio` library. Its catalog version and Git revision can advance without a runtime release. Install or update it with `camel library install audio` and `camel library update audio`, then check the installed-import example. The repository-local example imports the library source directly. This repository is private, so remote install requires an accessible catalog and source repository; local checkout imports remain available.
+The runtime provides generic audio input values and capture. Transcription and summarization prompts, agents, model defaults, and response records belong to the independently versioned `audio` library. Its catalog version and Git revision can advance without a runtime release. Install or update it with `camel library install audio` and `camel library update audio`, then check the installed-import example. The repository-local example imports the library source directly. Remote installation requires access to the catalog and pinned source repository; local checkout imports remain available.
 
 The configured local server must expose the requested model IDs and accept an OpenAI-compatible `input_audio` content part for the audio model. Camel emits that payload, but **live LM Studio/Liquid audio inference has not been verified**. Installing a model does not prove the server can serve its audio input. If the server rejects `input_audio`, an audio-capable provider adapter is still needed; Camel cannot make a text/image-only server accept audio.
 
@@ -40,25 +40,25 @@ cargo run --manifest-path .\runtime\Cargo.toml -- library install audio --catalo
 cargo run --manifest-path .\runtime\Cargo.toml -- check .\Camel\examples\audio_note_summarizer_installed.camel
 ```
 
-Run the local-source version:
+Run the local-source version. The CLI requires explicit approval of model inference and microphone capture. File input and saved recordings additionally require the appropriate file capability; grant only what each command needs:
 
 ```powershell
 
 # Source parameters: topic, then duration in seconds.
-cargo run --manifest-path .\runtime\Cargo.toml -- .\Camel\examples\audio_note_summarizer.camel --json -- "Luminary Initiatives" 30
+cargo run --manifest-path .\runtime\Cargo.toml -- .\Camel\examples\audio_note_summarizer.camel --approve model --approve microphone --json -- "Luminary Initiatives" 30
 ```
 
 To record until Enter:
 
 ```powershell
-cargo run --manifest-path .\runtime\Cargo.toml -- record .\Camel\examples\audio_note_summarizer.camel --until-enter --json -- "Luminary Initiatives"
+cargo run --manifest-path .\runtime\Cargo.toml -- record .\Camel\examples\audio_note_summarizer.camel --until-enter --approve model --approve microphone --json -- "Luminary Initiatives"
 ```
 
 To use a duration override and retain the recording:
 
 ```powershell
 New-Item -ItemType Directory -Force .\notes | Out-Null
-cargo run --manifest-path .\runtime\Cargo.toml -- record .\Camel\examples\audio_note_summarizer.camel --seconds 60 --save-recording .\notes\luminary-initiatives.wav --json -- "Luminary Initiatives"
+cargo run --manifest-path .\runtime\Cargo.toml -- record .\Camel\examples\audio_note_summarizer.camel --seconds 60 --save-recording .\notes\luminary-initiatives.wav --approve model --approve microphone --approve file-write --json -- "Luminary Initiatives"
 ```
 
 Recording destinations need an existing parent directory. Saving stages a complete WAV before replacing the destination; repeated saves intentionally replace that file.
@@ -67,7 +67,7 @@ Recording destinations need an existing parent directory. Saving stages a comple
 
 ```powershell
 cargo build --release --manifest-path .\runtime\Cargo.toml --locked
-& .\runtime\target\release\camel.exe record .\Camel\examples\audio_note_summarizer.camel --seconds 30 --json -- "Q4 launch decisions"
+& .\runtime\target\release\camel.exe record .\Camel\examples\audio_note_summarizer.camel --seconds 30 --approve model --approve microphone --json -- "Q4 launch decisions"
 ```
 
 `camel-audio-runtime.exe` remains an alias. `--lm` is accepted for compatibility but is unnecessary. Models, prompts and typed responses are defined by the Camel source.
@@ -79,7 +79,7 @@ If using the preview ZIP, extract into a fresh folder. It contains `runtime/Carg
 The same source also declares `FromFile`, calling the same `Summarize` function:
 
 ```powershell
-cargo run --manifest-path .\runtime\Cargo.toml -- .\Camel\examples\audio_note_summarizer.camel --workflow FromFile --json -- .\notes\meeting.wav "Q4 launch decisions"
+cargo run --manifest-path .\runtime\Cargo.toml -- .\Camel\examples\audio_note_summarizer.camel --workflow FromFile --approve model --approve file-read --json -- .\notes\meeting.wav "Q4 launch decisions"
 ```
 
 Relative audio paths prefer the caller's current directory, falling back to the source directory. Absolute audio paths are allowed for trusted workflow code. This file mode must now select `--workflow FromFile`; the old CLI that ignored the workflow's declared arguments is no longer used.

@@ -31,7 +31,7 @@ if (-not $Camel) {
 $Camel = (Resolve-Path -LiteralPath $Camel).Path
 if (-not (Test-Path -LiteralPath $Camel -PathType Leaf)) { throw "Camel executable not found: $Camel" }
 if (@($Models | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique).Count -ne 5) {
-    throw "Supply five non-empty, distinct model IDs with -Models."
+    throw "Supply five non-empty, distinct model IDs with -Model1 through -Model5."
 }
 
 $temporaryRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
@@ -50,6 +50,7 @@ function Invoke-CamelExpectedFailure {
     Write-Host "PASS $Name (expected exit $code)"
 }
 
+$previousModelEnvironment = @{}
 try {
     $stepSource = Join-Path $work "step-budget.camel"
     [IO.File]::WriteAllText($stepSource, @'
@@ -76,41 +77,24 @@ workflow int Main() {
     [IO.File]::WriteAllText($deadlineSource, "workflow int Main() { while (true) { } return 0; }", [Text.UTF8Encoding]::new($false))
     Invoke-CamelExpectedFailure "total run deadline" @("run", $deadlineSource, "--steps", "100000000", "--timeout-seconds", "1") "execution deadline exceeded"
 
-    $modelsSource = Join-Path $work "five-model-stress.camel"
-    $template = @'
-version "0.2";
-record Review { string summary; string[] risks; int score; }
-agent Reviewer1 { model = __MODEL_1__; system = "Return a concise structured stress-test review. Use score 0..100 and list concrete risks."; response = Review; maxTurns = 1; retries = 0; }
-agent Reviewer2 { model = __MODEL_2__; system = "Return a concise structured stress-test review. Use score 0..100 and list concrete risks."; response = Review; maxTurns = 1; retries = 0; }
-agent Reviewer3 { model = __MODEL_3__; system = "Return a concise structured stress-test review. Use score 0..100 and list concrete risks."; response = Review; maxTurns = 1; retries = 0; }
-agent Reviewer4 { model = __MODEL_4__; system = "Return a concise structured stress-test review. Use score 0..100 and list concrete risks."; response = Review; maxTurns = 1; retries = 0; }
-agent Reviewer5 { model = __MODEL_5__; system = "Return a concise structured stress-test review. Use score 0..100 and list concrete risks."; response = Review; maxTurns = 1; retries = 0; }
-workflow Review[] Main(string prompt) {
-    Task<AgentResult> work1 = spawn Reviewer1.run(prompt);
-    Task<AgentResult> work2 = spawn Reviewer2.run(prompt);
-    Task<AgentResult> work3 = spawn Reviewer3.run(prompt);
-    Task<AgentResult> work4 = spawn Reviewer4.run(prompt);
-    Task<AgentResult> work5 = spawn Reviewer5.run(prompt);
-    AgentResult result1 = await work1;
-    AgentResult result2 = await work2;
-    AgentResult result3 = await work3;
-    AgentResult result4 = await work4;
-    AgentResult result5 = await work5;
-    return [result1.data, result2.data, result3.data, result4.data, result5.data];
-}
-'@
-    for ($index = 0; $index -lt 5; $index++) {
-        $literal = ConvertTo-Json -InputObject $Models[$index].Trim() -Compress
-        $template = $template.Replace("__MODEL_$($index + 1)__", $literal)
+    # Check and execute the same source distributed with Camel.
+    $modelsSource = Join-Path (Split-Path -Parent $PSScriptRoot) "Camel/examples/stress_five_models.camel"
+    if (-not (Test-Path -LiteralPath $modelsSource -PathType Leaf)) {
+        throw "Missing checked-in stress workflow: $modelsSource"
     }
-    [IO.File]::WriteAllText($modelsSource, $template, [Text.UTF8Encoding]::new($false))
-
     $checkOutput = & $Camel check $modelsSource 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Five-model stress program did not compile:`n$($checkOutput -join [Environment]::NewLine)" }
     Write-Host "PASS five-model stress program compiles"
     if ($ValidateOnly) {
         Write-Host "Validation only; no model requests sent."
         return
+    }
+
+    # Only live mode configures models or explicitly approves inference.
+    for ($index = 0; $index -lt 5; $index++) {
+        $name = "CAMEL_STRESS_MODEL_$($index + 1)"
+        $previousModelEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
+        [Environment]::SetEnvironmentVariable($name, $Models[$index].Trim(), "Process")
     }
 
     $seed = "Review this release candidate. Identify correctness risks, resource exhaustion risks, and missing safety controls. Be specific and return only the declared Review record. Supporting context: the system must handle concurrent work, bounded execution, model failures, typed outputs, and safe cancellation. `n"
@@ -123,7 +107,7 @@ workflow Review[] Main(string prompt) {
 
     $arguments = @(
         "run", $modelsSource, "--json", "--steps", "100000", "--tool-calls", "256",
-        "--tokens", "$TokenBudget", "--timeout-seconds", "$TimeoutSeconds", "--", $prompt
+        "--tokens", "$TokenBudget", "--timeout-seconds", "$TimeoutSeconds", "--approve", "model", "--", $prompt
     )
     $output = & $Camel @arguments 2>&1
     $code = $LASTEXITCODE
@@ -141,8 +125,11 @@ workflow Review[] Main(string prompt) {
         Write-Host "PASS model $($index + 1): $($Models[$index]) (score $($review.score), $(@($review.risks).Count) risks)"
     }
     Write-Host "PASS five-model parallel run; logs captured: $(@($execution.logs).Count)"
-    Write-Host "Note: this exercises current runtime limits and provider-reported token accounting. It does not test the still-open checkpoint, replay, human-approval, evidence-provenance, or library-lock release gates."
+    Write-Host "Note: this exercises current runtime limits and provider-reported token accounting. It does not test checkpoint, replay, approval-denial, evidence-provenance, or library-lock behavior."
 } finally {
+    foreach ($name in $previousModelEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $previousModelEnvironment[$name], "Process")
+    }
     if (-not $KeepArtifacts) {
         $resolvedWork = [IO.Path]::GetFullPath($work)
         if ($resolvedWork.StartsWith($temporaryRoot, [StringComparison]::OrdinalIgnoreCase) -and $resolvedWork -match 'camel-stress-[0-9a-f]{32}$') {
