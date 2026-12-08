@@ -638,7 +638,7 @@ impl DurableSession {
         &self, segment: u64, key: &str, kind: &str, request: &Json, repeatable: bool,
         action: impl FnOnce(u64) -> std::result::Result<Json, String>,
     ) -> KernelResult<std::result::Result<Json, String>> {
-        if !matches!(kind, "tool" | "model" | "clock" | "audio_load" | "microphone")
+        if !matches!(kind, "tool" | "model" | "clock" | "audio_load" | "microphone" | "environment")
             || key.len() > 1024 || !key.bytes().all(|b| b.is_ascii_digit() || b == b'/')
             || key.is_empty()
         {

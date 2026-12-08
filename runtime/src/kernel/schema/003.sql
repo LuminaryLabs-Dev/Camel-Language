@@ -36,7 +36,7 @@ CREATE TABLE durable_effects (
     job_id TEXT NOT NULL REFERENCES durable_jobs(id) ON DELETE RESTRICT,
     effect_key TEXT NOT NULL,
     segment INTEGER NOT NULL,
-    kind TEXT NOT NULL CHECK(kind IN ('tool','model','clock','audio_load','microphone')),
+    kind TEXT NOT NULL CHECK(kind IN ('tool','model','clock','audio_load','microphone','environment')),
     request_digest TEXT NOT NULL,
     repeatable INTEGER NOT NULL CHECK(repeatable IN (0,1)),
     state TEXT NOT NULL CHECK(state IN ('intent','confirmed','retry_authorized')),

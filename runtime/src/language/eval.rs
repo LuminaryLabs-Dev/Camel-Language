@@ -1089,15 +1089,21 @@ impl Context {
                 Ok(Value::Null)
             }
             "env" => {
-                if self.shared.durable.is_some() {
-                    return Err(durable_error(s, KernelError::new(ErrorClass::SensitivePayload, "env() is unavailable in durable mode; do not journal secret environment values")));
-                }
                 if !(1..=2).contains(&args.len()) {
                     return Err(Error::at(s, "env expects name and optional default"));
                 }
                 let name = args[0].text(s)?;
                 let default = args.get(1).cloned().unwrap_or(Value::String(String::new()));
-                if let Some(cassette) = &self.shared.host.cassette {
+                if self.shared.durable.is_some() {
+                    if name != "CAMEL_LM_MODEL" {
+                        return Err(durable_error(s, KernelError::new(ErrorClass::SensitivePayload, "durable env() permits CAMEL_LM_MODEL only; do not journal secret environment values")));
+                    }
+                    let input = serde_json::json!({"name":name,"default":default.to_json(s)?});
+                    let value = self.durable_exchange("environment", &input, true, s, |_| {
+                        Ok(serde_json::Value::String(std::env::var(&name).unwrap_or_else(|_| default.display())))
+                    })?.map_err(|error| Error::at(s, error))?;
+                    Ok(Value::from_json(value))
+                } else if let Some(cassette) = &self.shared.host.cassette {
                     let recorded = cassette
                         .exchange(
                             "environment",

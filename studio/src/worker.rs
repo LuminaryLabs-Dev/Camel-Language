@@ -1,6 +1,6 @@
 //! The IDE's private, versioned JSON-lines worker protocol. No shell or cargo subprocess.
 use camel_audio_runtime::{
-    kernel::TrackedRun,
+    kernel::{durable::{DurablePolicy, DurableStore}, JobId, TrackedRun},
     language::{
         CancellationToken, Capability, CompiledProgram, Engine, Error, ExecutionEvent, Host,
         Limits, ModelProvider, ReplayCassette, Site,
@@ -29,6 +29,17 @@ pub struct RunArtifacts {
     pub record_cassette: Option<PathBuf>,
     pub replay_cassette: Option<PathBuf>,
     pub evaluation_report: Option<PathBuf>,
+    #[serde(default)]
+    pub durable: Option<DurableRunOptions>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DurableRunOptions {
+    pub database: PathBuf,
+    pub resume_job: Option<JobId>,
+    pub suspend_ms: Option<u64>,
+    #[serde(default)]
+    pub policy: DurablePolicy,
 }
 struct WorkerOptions {
     cancel_file: Option<PathBuf>,
@@ -80,6 +91,11 @@ fn execute_inner(
     let result = (|| {
         let program = CompiledProgram::load(path)?;
         let args = program.parse_arguments(entry, raw)?;
+        if artifacts.durable.is_some() && (artifacts.checkpoint.is_some() || artifacts.resume.is_some()
+            || artifacts.record_cassette.is_some() || artifacts.replay_cassette.is_some() || artifacts.evaluation_report.is_some())
+        {
+            return Err(Error::at(&site, "durable execution cannot use legacy checkpoint/cassette files"));
+        }
         if artifacts.record_cassette.is_some() && artifacts.replay_cassette.is_some() {
             return Err(Error::at(
                 &site,
@@ -132,6 +148,22 @@ fn execute_inner(
             cassette,
             ..Host::default()
         };
+        if let Some(durable) = &artifacts.durable {
+            let store = DurableStore::open(&durable.database).map_err(|error| Error::at(&site, error.to_string()))?;
+            let engine = Engine::new(program, host).with_limits(Limits::default());
+            let spec = engine.durable_spec(entry, &args, durable.policy.clone()).map_err(|error| Error::at(&site, error.to_string()))?;
+            let id = match &durable.resume_job {
+                Some(id) => id.clone(),
+                None => store.enqueue(&spec).map_err(|error| Error::at(&site, error.to_string()))?.id,
+            };
+            send(Message::Event { data: ExecutionEvent::Log { text: format!("Camel durable job ID: {id}") } });
+            let outcome = engine.run_durable(&store, &id, entry, args, durable.policy.clone(), durable.suspend_ms)
+                .map_err(|error| Error::at(&site, error.to_string()))?;
+            return match outcome.execution {
+                Some(execution) => execution.value.to_json(&site),
+                None => Ok(serde_json::json!({"durable_job":outcome.job.id,"status":outcome.job.status,"available_ms":outcome.job.available_ms})),
+            };
+        }
         let tracked = TrackedRun::from_environment(&mut host)
             .map_err(|error| Error::at(&site, error.to_string()))?;
         if let Some(run) = &tracked {

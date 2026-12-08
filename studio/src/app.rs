@@ -4,7 +4,7 @@ use crate::{
     library_manager::LibraryManager,
     model_manager::ModelManager,
     runner::{Runner, RunnerSettings, Update},
-    worker::{Message, RunArtifacts},
+    worker::{DurableRunOptions, Message, RunArtifacts},
 };
 use camel_audio_runtime::language::{
     analyze_buffer, AnalysisResult, CompiledProgram, Declaration, Diagnostic, DiagnosticPhase,
@@ -306,6 +306,11 @@ pub struct Studio {
     approved_capabilities: BTreeSet<String>,
     checkpoint_path: String,
     resume_checkpoint: bool,
+    durable_enabled: bool,
+    durable_database: String,
+    durable_resume_job: String,
+    durable_suspend: bool,
+    durable_wait_ms: u64,
     cassette_path: String,
     replay_cassette: bool,
     evaluation_report_path: String,
@@ -372,6 +377,11 @@ impl Studio {
             approved_capabilities: BTreeSet::new(),
             checkpoint_path: String::new(),
             resume_checkpoint: false,
+            durable_enabled: false,
+            durable_database: String::new(),
+            durable_resume_job: String::new(),
+            durable_suspend: false,
+            durable_wait_ms: 0,
             cassette_path: String::new(),
             replay_cassette: false,
             evaluation_report_path: String::new(),
@@ -618,7 +628,34 @@ impl Studio {
             self.notice = Some("Enter a cassette path before replaying.".into());
             return;
         }
+        let durable = if self.durable_enabled {
+            if self.durable_database.trim().is_empty() {
+                self.notice = Some("Enter a private durable SQLite database path.".into());
+                return;
+            }
+            if self.resume_checkpoint || !checkpoint.is_empty() || self.replay_cassette || !cassette.is_empty() || !self.evaluation_report_path.trim().is_empty() {
+                self.notice = Some("Clear legacy checkpoint and cassette options before running a durable job.".into());
+                return;
+            }
+            let resume_job = if self.durable_resume_job.trim().is_empty() {
+                None
+            } else {
+                match self.durable_resume_job.trim().parse() {
+                    Ok(id) => Some(id),
+                    Err(_) => { self.notice = Some("Invalid durable job ID.".into()); return; }
+                }
+            };
+            Some(DurableRunOptions {
+                database: PathBuf::from(self.durable_database.trim()),
+                resume_job,
+                suspend_ms: self.durable_suspend.then_some(self.durable_wait_ms),
+                policy: Default::default(),
+            })
+        } else {
+            None
+        };
         let artifacts = RunArtifacts {
+            durable,
             checkpoint: (!self.resume_checkpoint && !checkpoint.is_empty())
                 .then(|| PathBuf::from(checkpoint)),
             resume: self.resume_checkpoint.then(|| PathBuf::from(checkpoint)),
@@ -756,6 +793,8 @@ impl Studio {
                     self.runner = None;
                     self.run_status = if stopped {
                         "Stopped"
+                    } else if success && self.result.as_ref().is_some_and(|result| serde_json::from_str::<serde_json::Value>(result).ok().is_some_and(|value| value.get("durable_job").is_some() && value.get("status").and_then(serde_json::Value::as_str) == Some("suspended"))) {
+                        "Suspended"
                     } else if success && self.result.is_some() {
                         "Completed"
                     } else {
@@ -1410,7 +1449,22 @@ impl Studio {
                     }
                 }
                 ui.separator();
-                ui.label("Checkpoint and resume");
+                ui.checkbox(&mut self.durable_enabled, "Durable job (retain sensitive checkpoints, receipts and results)");
+                if self.durable_enabled {
+                    ui.label("Use a private SQLite path. Confirmed effects replay; uncertain effects block.");
+                    ui.add(egui::TextEdit::singleline(&mut self.durable_database).hint_text("Durable database path").desired_width(320.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.durable_resume_job).hint_text("Resume job ID (empty creates a job)").desired_width(320.0));
+                    ui.checkbox(&mut self.durable_suspend, "Suspend at the next checkpoint");
+                    if self.durable_suspend {
+                        ui.horizontal(|ui| {
+                            ui.label("Wait (ms)");
+                            ui.add(egui::DragValue::new(&mut self.durable_wait_ms).range(0..=86_400_000));
+                        });
+                    }
+                    ui.label("Copy the job ID from Console to resume. Same source, arguments, approvals and model settings are required.");
+                    ui.separator();
+                }
+                ui.label("Legacy checkpoint and resume");
                 ui.checkbox(&mut self.resume_checkpoint, "Resume from this checkpoint");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.checkpoint_path)
