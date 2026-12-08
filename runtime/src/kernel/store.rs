@@ -686,8 +686,14 @@ fn snapshot(conn: &Connection, destination: &Path) -> KernelResult<()> {
         .ok_or_else(|| KernelError::new(ErrorClass::InvalidInput, "non-UTF8 snapshot path"))?;
     conn.execute("VACUUM INTO ?1", [path]).map_err(db)?;
     {
-        let copy = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(db)?;
+        let copy = Connection::open(path).map_err(db)?;
+        integrity(&copy)?;
+        // Durable effects cannot safely be replayed from a forked backup.
+        // Preserve evidence and all R01 data; disable durable job mutations.
+        if schema_identity(&copy)?.1 >= 3 {
+            copy.execute("UPDATE durable_meta SET execution_enabled=0 WHERE id=1", [])
+                .map_err(db)?;
+        }
         integrity(&copy)?;
     }
     std::fs::OpenOptions::new()
