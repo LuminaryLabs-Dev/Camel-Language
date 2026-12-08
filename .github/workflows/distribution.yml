@@ -27,6 +27,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Parse all maintained PowerShell scripts
+        shell: pwsh
+        run: |
+          foreach ($script in Get-ChildItem scripts -Filter '*.ps1' -File -Recurse) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -ne 0) { throw "PowerShell parse errors in $($script.Name): $($errors -join '; ')" }
+          }
       - name: Verify archive inventory, preserved tags and distribution guard
         run: python -B scripts/verify-distribution.py inventory
       - name: Verify distribution archive regression fixtures
