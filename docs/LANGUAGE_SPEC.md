@@ -1,4 +1,4 @@
-# Camel v.0.3.0 language specification (edition 0.2)
+# Camel v.0.3.1 candidate language specification (edition 0.2)
 
 Status: implemented interpreter baseline, not a stable 1.0 contract. This document describes `runtime/`, not every feature claimed by the recovered alpha article. Where they differ, this specification and executable conformance tests define the preview.
 

@@ -32,6 +32,19 @@ Run setup from a newly extracted archive and choose the existing installation fo
 
 Uncheck the PATH option to install without changing the account environment. The extracted `bin/camel` or `bin/camel.exe` also works directly without installation.
 
+## Managed uninstall (0.3.1 candidate)
+
+Close Camel and Studio. Extract the matching verified setup bundle outside the installation, then run its setup executable with an explicit absolute target:
+
+```powershell
+$setup = (Resolve-Path .\Camel-Setup.exe).Path
+$bundle = (Get-Location).Path
+$target = Join-Path $env:LOCALAPPDATA 'Programs/Camel'
+Start-Process -FilePath $setup -ArgumentList @('--bundle', ('"' + $bundle + '"'), '--uninstall-from', ('"' + $target + '"')) -Wait
+```
+
+This removes only the receipt's checksum-verified managed files. Unrelated files and external user data remain. If managed files are modified/missing or the receipt/bundle does not match, uninstall refuses without removing files. Upgrade older installs first. Windows removes only the exact installer-owned user PATH entry; `--no-path` leaves PATH alone. Pre-existing/ambiguous/legacy entries and Unix shell PATH blocks are preserved for manual cleanup. Interrupted removals can leave a sibling `.camel-uninstall-*` recovery folder containing staged managed files; restore it before retrying. The setup executable is run from the matching extracted bundle, not from the installed program.
+
 ## Platform requirements
 
 Each OS needs matching native binaries. The graphical wizard uses OpenGL and needs a desktop display; headless machines can use the unattended options in the [installer guide](../installer/README.md). Linux runtime builds use ALSA, and the GUI needs desktop/OpenGL libraries. macOS application signing/notarization and Windows code signing are not configured in this preview; follow the OS controls for software from a trusted source.

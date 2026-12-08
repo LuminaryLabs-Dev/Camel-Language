@@ -1,4 +1,4 @@
-# Camel Studio — v.0.3.0
+# Camel Studio — v.0.3.1 candidate
 
 A native Rust code editor and workflow runner for Camel agent orchestration. Edit Camel scripts directly, validate them, configure workflow inputs, and inspect execution results. Shipped examples and standard-library sources are kept out of the default project browser. Built with [eframe/egui](https://docs.rs/eframe/0.33.3/eframe/) and native [rfd file dialogs](https://docs.rs/rfd/0.15.4/rfd/). No browser, webview, JavaScript, or Python runtime is required.
 
@@ -80,7 +80,7 @@ cargo build --release --manifest-path .\installer\Cargo.toml --locked
 .\scripts\package-preview.ps1 -IncludeStudio
 ```
 
-This creates a new `Camel/dist/Camel-v.0.3.0-windows-x86_64-studio-<12-character-source-revision>-setup.zip`, preserving older archives and keeping generated output ignored. The current distribution target is Windows. See the [distribution index](../Camel/dist/README.md) for official downloads and CI candidates.
+This creates a new `Camel/dist/Camel-v.0.3.1-windows-x86_64-studio-<12-character-source-revision>-setup.zip`, preserving older archives and keeping generated output ignored. The current distribution target is Windows. See the [distribution index](../Camel/dist/README.md) for official downloads and CI candidates.
 
 Developer-only native render capture:
 

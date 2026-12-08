@@ -2,7 +2,7 @@
 
 Shared Rust package for discovering and managing Camel source libraries from a GitHub catalog. It owns catalog validation, HTTPS downloads, installation, removal, and installed-source lookup. The Camel executable owns CLI commands; the runtime owns language parsing and import semantics. Studio can reuse the same API through the runtime's `libraries` re-export.
 
-Version: **0.3.0**. License: **Apache-2.0**.
+Version: **0.3.1**. License: **Apache-2.0**.
 
 [Repository](https://github.com/LuminaryLabs-Dev/Camel-Language) · [Package source](https://github.com/LuminaryLabs-Dev/Camel-Language/tree/main/packages/camel-library-manager) · [Library catalog](https://github.com/LuminaryLabs-Dev/Camel-Language/blob/main/libraries/index.json)
 
@@ -18,7 +18,7 @@ camel-library-manager = { git = "https://github.com/LuminaryLabs-Dev/Camel-Langu
 For a sibling crate in this repository:
 
 ```toml
-camel-library-manager = { path = "../packages/camel-library-manager", version = "0.3.0" }
+camel-library-manager = { path = "../packages/camel-library-manager", version = "0.3.1" }
 ```
 
 ```rust,no_run

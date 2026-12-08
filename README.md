@@ -1,6 +1,6 @@
-# Camel — v.0.3.0
+# Camel — v.0.3.1 candidate
 
-Camel is a programming language for agentic workflows. The current Windows source candidate and distributable identify as **v.0.3.0**. An earlier [Windows Preview 3.0](https://github.com/LuminaryLabs-Dev/Camel-Language/releases/tag/Camel-Preview-3.0) was published on October 18, 2026. The later main-branch candidate has not passed all hosted CI gates. See [R00 stabilization](docs/production/R00-stabilization.md) for the current engineering checkpoint.
+Camel is a programming language for agentic workflows. The current source targets **v.0.3.1** (language edition **0.2**). This stabilization candidate is not yet a published release. See the [0.3.1 release notes and support matrix](docs/releases/0.3.1.md), the [R00 handoff](docs/production/R00-stabilization.md), and the existing [Windows Preview 3.0](https://github.com/LuminaryLabs-Dev/Camel-Language/releases/tag/Camel-Preview-3.0).
 
 ## Install and build
 
@@ -15,13 +15,13 @@ cargo test --manifest-path runtime/Cargo.toml --locked
 cargo build --release --manifest-path runtime/Cargo.toml --locked
 ```
 
-Studio and installer have their own `Cargo.lock` files and checks; see their READMEs. CI uses the exact Rust release in `rust-toolchain.toml` and `--locked` for builds and tests. R00-03 introduces fresh Windows/Linux source verification and native build receipts; see [the candidate build guide](docs/INSTALLATION.md). The source manifests use SemVer `0.3.0`; the app and Windows distribution display `v.0.3.0`.
+Studio and installer have their own `Cargo.lock` files and checks; see their READMEs. CI uses the exact Rust release in `rust-toolchain.toml` and `--locked` for builds and tests. R00-03 introduces fresh Windows/Linux source verification and native build receipts; see [the candidate build guide](docs/INSTALLATION.md). The source manifests use SemVer `0.3.1`; the app and Windows distribution derive `v.0.3.1` from Cargo metadata.
 
-## v.0.3.0 readiness and known limits
+## v.0.3.1 candidate readiness and known limits
 
-This table records what the current source actually guarantees. The Camel language edition remains `0.2`; the product and executable version is `v.0.3.0`.
+This table records what the current source actually guarantees. The Camel language edition remains `0.2`; the product and executable candidate version is `v.0.3.1`.
 
-| Area | Current support | 0.3.0 gate / known limit |
+| Area | Current support | Candidate gate / known limit |
 | --- | --- | --- |
 | CLI and Studio analysis | Both call the shared runtime analyzer; CLI analyzes files and Studio checks editor buffers. Stable diagnostic codes, spans, semantic/type recovery, lint warnings, and source navigation are implemented. Regression coverage compares diagnostics from file, buffer, and in-memory analysis for errors and warnings. | Add fixtures for imported-file diagnostics and CLI/Studio presentation. File labels are API-specific; codes, messages, phases, and ranges are the shared contract. |
 | Bundle rebuild, hashes, upgrades | Earlier Windows preview builds passed checksum and repeated-install checks. Use [the distribution index](Camel/dist/README.md) for official historical releases, verified CI candidates and archived source snapshots. | Current candidate acceptance is tied to its exact source revision and hosted evidence. Hashes detect corruption; they are not publisher signatures. |
@@ -34,7 +34,7 @@ This table records what the current source actually guarantees. The Camel langua
 | Reproducible packages | Runtime, Studio, installer, and the library manager each have a committed `Cargo.lock`; CI uses locked dependency resolution. Schema 3 source-library catalog entries pin immutable commits and SHA-256 file digests. `camel library lock`, `verify-lock`, and `install-locked` resolve exact direct/transitive versions in deterministic order. The checked-in [Camel.lock](libraries/Camel.lock) pins the bundled catalog. | Digests detect byte drift, not publisher identity. A multi-package install is ordered and rerunnable, but not transactional; earlier packages can remain installed if a later download fails. Cargo lockfiles remain per crate, not one workspace lock. |
 | Coverage and Windows CI | Focused regression tests cover checkpoint restore, cassette replay/report stability, provenance handoffs, imported diagnostic source spans, and Studio navigation/highlighting. CI runs formatting, strict Clippy, test suites, native packaging, lock verification, and installer/upgrade smoke checks on Windows. | The hosted Windows workflow must pass on the exact candidate commit; local checks cannot substitute for that run. Linux and macOS releases are out of the current 0.3.0 target. |
 
-### Changes tracked for 0.3.0
+### Historical changes tracked for 0.3.0
 
 - Shared CLI and Studio diagnostics with stable codes, source ranges, recovery, and warning-only unused-name/import lint.
 - Rust formatting and Clippy fixes for the shared analysis implementation; parser nesting now returns a bounded diagnostic rather than overflowing the process stack.
@@ -52,10 +52,10 @@ This table records what the current source actually guarantees. The Camel langua
 - Added direct coverage for checkpoint scope restoration, model replay without a provider and stale-source rejection, byte-stable evaluation reports, provenance-bearing agent handoffs, imported source spans, and Studio Problems navigation/highlighting.
 - Studio opens the library manager from its installed, checked-out, or embedded catalog snapshot without network access. Caravan is now listed as a workspace-only local source; Studio/CLI install it from a checkout or bundled payload with SHA-256 verification, making it testable without publishing private files. Refresh and remote `standard`/`audio` downloads still require public source access or future authentication.
 - Local checks for the new library lock format pass: deterministic dependency ordering, version mismatch rejection, checksum verification, atomic lock round-trip, CLI generation, and offline verification. A locked install verifies every downloaded file before replacing it.
-- Source manifests use Cargo SemVer **0.3.0** and the CLI, Studio, installer, and Windows archive display **v.0.3.0**. The subsequent candidate commits are tracked in the [R00 handoff](docs/production/R00-stabilization.md); no new release has been published.
+- The prior candidate used Cargo SemVer **0.3.0** and the CLI, Studio, installer, and Windows archive displayed **v.0.3.0**. The subsequent candidate commits are tracked in the [R00 handoff](docs/production/R00-stabilization.md); no new release has been published.
 - Latest Windows local checks: all four crate suites pass (107 tests total), including Runtime and Studio local mock-server tests when loopback access is enabled; formatting and strict Clippy pass across all crates; release builds succeed for Runtime, Studio, and installer; generated `Camel.lock` matches byte-for-byte. The v.0.3.0 Windows bundle verifies all 94 manifest hashes and passes two install/upgrade runs. These are historical local results, not the current hosted acceptance receipt.
 
-## v.0.3.0 stress harness
+## Five-model stress harness
 
 [`scripts/stress-camel-0.3.ps1`](scripts/stress-camel-0.3.ps1) runs bounded offline probes for step, tool-call, and total-time exhaustion, then compiles and runs the persistent five-agent program in [`Camel/examples/stress_five_models.camel`](Camel/examples/stress_five_models.camel). It checks that every model returns the typed `Review` record and respects the run-wide token and deadline limits. All five model IDs must be served by the configured OpenAI-compatible endpoint (`CAMEL_LM_ENDPOINT`; defaults to `http://localhost:1234`).
 

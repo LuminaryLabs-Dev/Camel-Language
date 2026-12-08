@@ -12,7 +12,9 @@ fn main() {
     if let Err(error) = run() {
         let message = format!("Camel Setup could not start.\n\n{error}");
         #[cfg(windows)]
-        show_startup_error(&message);
+        if !std::env::args().any(|arg| arg == "--install-to" || arg == "--uninstall-from") {
+            show_startup_error(&message);
+        }
         eprintln!("{message}");
         std::process::exit(1);
     }
@@ -26,13 +28,14 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .ok_or("Missing executable parent.")?
         .to_path_buf();
     let mut install_to = None;
+    let mut uninstall_from: Option<std::path::PathBuf> = None;
     let mut destination = None;
     let mut wait_for_pid = None;
     let mut add_to_path = true;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--bundle" | "--install-to" => {
+            "--bundle" | "--install-to" | "--uninstall-from" => {
                 let flag = &args[i];
                 i += 1;
                 let value = args
@@ -40,8 +43,10 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     .ok_or_else(|| format!("{flag} requires a folder."))?;
                 if flag == "--bundle" {
                     bundle = value.into();
-                } else {
+                } else if flag == "--install-to" {
                     install_to = Some(value.into());
+                } else {
+                    uninstall_from = Some(value.into());
                 }
             }
             "--destination" | "--wait-for-pid" => {
@@ -61,8 +66,17 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
         i += 1;
     }
+    if uninstall_from.is_some() && (install_to.is_some() || destination.is_some()) {
+        return Err("Choose installation or uninstallation, not both.".into());
+    }
     if let Some(pid) = wait_for_pid {
         wait_for_process(pid)?;
+    }
+    if let Some(destination) = uninstall_from {
+        let bundle = camel_setup::bundle::Bundle::load(&bundle)?;
+        let receipt = camel_setup::uninstall::uninstall(&bundle, &destination, add_to_path)?;
+        println!("{}", serde_json::to_string_pretty(&receipt)?);
+        return Ok(());
     }
     if let Some(destination) = install_to {
         let bundle = camel_setup::bundle::Bundle::load(&bundle)?;

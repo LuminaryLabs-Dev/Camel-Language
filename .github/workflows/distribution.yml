@@ -135,6 +135,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Installed Camel could not run the offline example.' }
           $value = ($result | ConvertFrom-Json).value
           if ($value.fibonacci -ne 8 -or $value.sumOfSquares -ne 91) { throw 'Installed offline example returned unexpected results.' }
+      - name: Verify native uninstall, PATH ownership and installed agent replay
+        shell: pwsh
+        run: |
+          python -B scripts/verify-installation.py --bundle (Join-Path $env:RUNNER_TEMP 'camel-setup-bundle') --destination (Join-Path $env:RUNNER_TEMP 'camel-setup-installation') --candidate $env:CAMEL_CANDIDATE_ARCHIVE --output (Join-Path $env:RUNNER_TEMP 'native-lifecycle.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Native lifecycle certification failed.' }
       - uses: actions/upload-artifact@v4
         with:
           name: Camel-Candidate-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -148,5 +153,6 @@ jobs:
             ${{ runner.temp }}/camel-setup-bundle/BUILD_RECEIPT.json
             ${{ runner.temp }}/camel-candidate/*-setup.zip.json
             ${{ runner.temp }}/camel-candidate/*-setup.zip.sha256
+            ${{ runner.temp }}/native-lifecycle.json
           retention-days: 90
           if-no-files-found: error
