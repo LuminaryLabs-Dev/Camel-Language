@@ -209,7 +209,9 @@ fn kernel_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         return Err(usage.into());
     };
     if !Path::new(database).is_file() {
-        return Err("kernel database does not exist; create it by running a tracked workflow".into());
+        return Err(
+            "kernel database does not exist; create it by running a tracked workflow".into(),
+        );
     }
     if command == "restore" {
         let [destination] = rest else {
@@ -229,11 +231,16 @@ fn kernel_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             serde_json::json!({"run": store.inspect(&id)?, "budget": store.budget(&id)?})
         }
         ("events", [id]) => serde_json::to_value(store.events(&id.parse()?, 0, 1000)?)?,
-        ("events", [id, after]) => serde_json::to_value(store.events(&id.parse()?, after.parse()?, 1000)?)?,
+        ("events", [id, after]) => {
+            serde_json::to_value(store.events(&id.parse()?, after.parse()?, 1000)?)?
+        }
         ("follow", [id]) | ("follow", [id, _]) => {
             let mut subscription = service.subscribe(
                 id.parse()?,
-                rest.get(1).map(|after| after.parse()).transpose()?.unwrap_or(0),
+                rest.get(1)
+                    .map(|after| after.parse())
+                    .transpose()?
+                    .unwrap_or(0),
             )?;
             loop {
                 let page = subscription.poll(1000)?;
@@ -248,7 +255,8 @@ fn kernel_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
         ("cancel", [id]) => serde_json::to_value(store.request_cancel(&id.parse()?)?)?,
         ("artifacts", [id]) => serde_json::to_value(store.artifacts(&id.parse()?)?)?,
-        ("export", [id, artifact]) => store.export_artifact(&id.parse()?, &artifact.parse()?)?
+        ("export", [id, artifact]) => store
+            .export_artifact(&id.parse()?, &artifact.parse()?)?
             .ok_or("artifact payload was not captured")?,
         ("backup", [destination]) => {
             store.backup(destination)?;

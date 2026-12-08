@@ -432,7 +432,8 @@ impl Context {
                     thread::Builder::new()
                         .name("camel-task".into())
                         .spawn(move || {
-                            let mut operation = Operation::begin(&child.shared.host, "task", "spawn", "", &e.site);
+                            let mut operation =
+                                Operation::begin(&child.shared.host, "task", "spawn", "", &e.site);
                             let result =
                                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                     child.eval(&e)

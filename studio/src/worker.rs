@@ -151,7 +151,8 @@ fn execute_inner(
             engine = engine.resume_from(path);
         }
         let result = match tracked {
-            Some(run) => run.execute(&engine, entry, args, false)
+            Some(run) => run
+                .execute(&engine, entry, args, false)
                 .map_err(|error| Error::at(&site, error.to_string()))??,
             None => engine.run(entry, args)?,
         };

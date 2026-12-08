@@ -55,9 +55,14 @@ macro_rules! identity {
         impl $name {
             pub fn from_hex(hex: &str) -> KernelResult<Self> {
                 if hex.len() != 32
-                    || !hex.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                    || !hex
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
                 {
-                    return Err(KernelError::new(ErrorClass::InvalidInput, "invalid identity"));
+                    return Err(KernelError::new(
+                        ErrorClass::InvalidInput,
+                        "invalid identity",
+                    ));
                 }
                 Ok(Self(format!("{}{}", $prefix, hex)))
             }
@@ -137,9 +142,20 @@ impl RunState {
     pub fn allows(self, next: Self) -> bool {
         matches!(
             (self, next),
-            (Self::Created, Self::Running | Self::Cancelled | Self::Failed)
-                | (Self::Running, Self::CancelRequested | Self::Succeeded | Self::Failed | Self::Cancelled | Self::Interrupted)
-                | (Self::CancelRequested, Self::Succeeded | Self::Failed | Self::Cancelled | Self::Interrupted)
+            (
+                Self::Created,
+                Self::Running | Self::Cancelled | Self::Failed
+            ) | (
+                Self::Running,
+                Self::CancelRequested
+                    | Self::Succeeded
+                    | Self::Failed
+                    | Self::Cancelled
+                    | Self::Interrupted
+            ) | (
+                Self::CancelRequested,
+                Self::Succeeded | Self::Failed | Self::Cancelled | Self::Interrupted
+            )
         )
     }
 }
@@ -156,7 +172,10 @@ impl FromStr for RunState {
             "failed" => Ok(Self::Failed),
             "cancelled" => Ok(Self::Cancelled),
             "interrupted" => Ok(Self::Interrupted),
-            _ => Err(KernelError::new(ErrorClass::InvalidInput, "unknown run state")),
+            _ => Err(KernelError::new(
+                ErrorClass::InvalidInput,
+                "unknown run state",
+            )),
         }
     }
 }
@@ -260,8 +279,15 @@ pub struct EventEnvelope {
 /// identities are allocated transactionally by the store, scoped to one run.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Observation {
-    Started { operation: u64, kind: OperationKind },
-    Finished { operation: u64, success: bool, elapsed_ms: u64 },
+    Started {
+        operation: u64,
+        kind: OperationKind,
+    },
+    Finished {
+        operation: u64,
+        success: bool,
+        elapsed_ms: u64,
+    },
     Data(EventData),
 }
 
@@ -272,13 +298,22 @@ impl From<ExecutionEvent> for Observation {
                 operation: id,
                 kind: OperationKind::legacy(&kind),
             },
-            ExecutionEvent::Finished { id, success, elapsed_ms } => Self::Finished {
+            ExecutionEvent::Finished {
+                id,
+                success,
+                elapsed_ms,
+            } => Self::Finished {
                 operation: id,
                 success,
                 elapsed_ms,
             },
             ExecutionEvent::Budget {
-                tokens_used, tokens_limit, tool_calls_used, tool_calls_limit, elapsed_ms, deadline_ms,
+                tokens_used,
+                tokens_limit,
+                tool_calls_used,
+                tool_calls_limit,
+                elapsed_ms,
+                deadline_ms,
             } => Self::Data(EventData::Budget {
                 tokens_used: tokens_used as u64,
                 tokens_limit: tokens_limit as u64,
@@ -327,10 +362,15 @@ impl SecretRef {
     pub fn new(name: &str) -> KernelResult<Self> {
         if name.is_empty()
             || name.len() > 128
-            || !name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
             || !name.as_bytes()[0].is_ascii_uppercase()
         {
-            return Err(KernelError::new(ErrorClass::InvalidInput, "invalid secret reference"));
+            return Err(KernelError::new(
+                ErrorClass::InvalidInput,
+                "invalid secret reference",
+            ));
         }
         Ok(Self { name: name.into() })
     }
@@ -348,7 +388,10 @@ mod tests {
         assert!(run.to_string().parse::<TaskId>().is_err());
         assert!(RunId::from_hex("invalid").is_err());
         assert!(serde_json::from_str::<RunId>("\"run_v1_BAD\"").is_err());
-        assert_eq!(serde_json::from_str::<RunId>(&serde_json::to_string(&run).unwrap()).unwrap(), run);
+        assert_eq!(
+            serde_json::from_str::<RunId>(&serde_json::to_string(&run).unwrap()).unwrap(),
+            run
+        );
     }
 
     #[test]
@@ -357,7 +400,12 @@ mod tests {
         assert!(!RunState::Created.allows(RunState::Succeeded));
         assert!(RunState::Running.allows(RunState::CancelRequested));
         assert!(RunState::CancelRequested.allows(RunState::Succeeded));
-        for terminal in [RunState::Succeeded, RunState::Failed, RunState::Cancelled, RunState::Interrupted] {
+        for terminal in [
+            RunState::Succeeded,
+            RunState::Failed,
+            RunState::Cancelled,
+            RunState::Interrupted,
+        ] {
             assert!(terminal.terminal());
             assert!(!terminal.allows(RunState::Running));
         }
@@ -365,7 +413,12 @@ mod tests {
 
     #[test]
     fn observer_drops_sensitive_log_and_unknown_operation_names() {
-        assert_eq!(Observation::from(ExecutionEvent::Log { text: "secret".into() }), Observation::Data(EventData::LogRedacted));
+        assert_eq!(
+            Observation::from(ExecutionEvent::Log {
+                text: "secret".into()
+            }),
+            Observation::Data(EventData::LogRedacted)
+        );
         assert_eq!(OperationKind::legacy("secret"), OperationKind::Other);
         assert!(SecretRef::new("CAMEL_LM_TOKEN").is_ok());
         assert!(SecretRef::new("a secret value").is_err());

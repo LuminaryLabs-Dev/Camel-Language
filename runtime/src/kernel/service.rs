@@ -18,7 +18,9 @@ pub struct RunService {
 
 impl RunService {
     pub fn open(path: impl AsRef<Path>) -> KernelResult<Self> {
-        Ok(Self { store: Store::open(path)? })
+        Ok(Self {
+            store: Store::open(path)?,
+        })
     }
 
     pub fn store(&self) -> &Store {
@@ -40,23 +42,27 @@ impl RunService {
         let poll_stop = stop.clone();
         let poll_failure = failure.clone();
         let poll_cancel = cancellation.clone();
-        let poller = match thread::Builder::new().name("camel-kernel-cancel".into()).spawn(move || {
-            while !poll_stop.load(Ordering::Acquire) {
-                match poll_store.inspect(&poll_id) {
-                    Ok(run) if run.state == RunState::CancelRequested => poll_cancel.cancel(),
-                    Ok(run) if run.state.terminal() => break,
-                    Ok(_) => {}
-                    Err(error) => {
-                        fail(&poll_failure, &poll_cancel, error);
-                        break;
+        let poller = match thread::Builder::new()
+            .name("camel-kernel-cancel".into())
+            .spawn(move || {
+                while !poll_stop.load(Ordering::Acquire) {
+                    match poll_store.inspect(&poll_id) {
+                        Ok(run) if run.state == RunState::CancelRequested => poll_cancel.cancel(),
+                        Ok(run) if run.state.terminal() => break,
+                        Ok(_) => {}
+                        Err(error) => {
+                            fail(&poll_failure, &poll_cancel, error);
+                            break;
+                        }
                     }
+                    thread::park_timeout(Duration::from_millis(50));
                 }
-                thread::park_timeout(Duration::from_millis(50));
-            }
-        }) {
+            }) {
             Ok(thread) => thread,
             Err(error) => {
-                let _ = self.store.transition(&id, RunState::Failed, Some(ErrorClass::Persistence));
+                let _ = self
+                    .store
+                    .transition(&id, RunState::Failed, Some(ErrorClass::Persistence));
                 return Err(KernelError::new(ErrorClass::Persistence, error.to_string()));
             }
         };
@@ -86,7 +92,11 @@ impl RunService {
 
     pub fn subscribe(&self, id: RunId, after: u64) -> KernelResult<EventSubscription> {
         self.store.events(&id, after, 1)?;
-        Ok(EventSubscription { store: self.store.clone(), id, after })
+        Ok(EventSubscription {
+            store: self.store.clone(),
+            id,
+            after,
+        })
     }
 }
 
@@ -145,9 +155,15 @@ impl TrackedRun {
     ) -> KernelResult<crate::language::Result<Execution>> {
         let result = engine.run(entry, args);
         self.stop_poller();
-        let failure = self.failure.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let failure = self
+            .failure
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
         if let Some(error) = failure {
-            let _ = self.store.transition(&self.id, RunState::Failed, Some(ErrorClass::Persistence));
+            let _ =
+                self.store
+                    .transition(&self.id, RunState::Failed, Some(ErrorClass::Persistence));
             return Err(error);
         }
         match &result {
@@ -165,16 +181,27 @@ impl TrackedRun {
                     match execution.value.to_json(&site) {
                         Ok(value) => Some(value),
                         Err(_) => {
-                            self.store.transition(&self.id, RunState::Failed, Some(ErrorClass::SensitivePayload))?;
+                            self.store.transition(
+                                &self.id,
+                                RunState::Failed,
+                                Some(ErrorClass::SensitivePayload),
+                            )?;
                             self.finished = true;
-                            return Err(KernelError::new(ErrorClass::SensitivePayload, "result cannot be serialized"));
+                            return Err(KernelError::new(
+                                ErrorClass::SensitivePayload,
+                                "result cannot be serialized",
+                            ));
                         }
                     }
                 } else {
                     None
                 };
-                if let Err(error) = self.store.artifact(&self.id, ArtifactKind::Result, content.as_ref()) {
-                    self.store.transition(&self.id, RunState::Failed, Some(error.class))?;
+                if let Err(error) =
+                    self.store
+                        .artifact(&self.id, ArtifactKind::Result, content.as_ref())
+                {
+                    self.store
+                        .transition(&self.id, RunState::Failed, Some(error.class))?;
                     self.finished = true;
                     return Err(error);
                 }
@@ -182,8 +209,13 @@ impl TrackedRun {
             }
             Err(error) => {
                 let class = classify(error);
-                let state = if class == ErrorClass::Cancelled { RunState::Cancelled } else { RunState::Failed };
-                self.store.observe(&self.id, Observation::Data(EventData::Diagnostic { class }))?;
+                let state = if class == ErrorClass::Cancelled {
+                    RunState::Cancelled
+                } else {
+                    RunState::Failed
+                };
+                self.store
+                    .observe(&self.id, Observation::Data(EventData::Diagnostic { class }))?;
                 self.store.transition(&self.id, state, Some(class))?;
             }
         }
@@ -206,7 +238,9 @@ impl Drop for TrackedRun {
         if !self.finished {
             // No claim of recovery after a hard process kill. Drop is only a
             // best-effort local interruption record when the process is alive.
-            let _ = self.store.transition(&self.id, RunState::Interrupted, Some(ErrorClass::Execution));
+            let _ =
+                self.store
+                    .transition(&self.id, RunState::Interrupted, Some(ErrorClass::Execution));
         }
     }
 }
@@ -217,8 +251,16 @@ fn classify(error: &crate::language::Error) -> ErrorClass {
     match error.message.as_str() {
         "execution cancelled" if error.fatal => ErrorClass::Cancelled,
         "execution deadline exceeded" if error.fatal => ErrorClass::Deadline,
-        "execution step budget exhausted" | "token budget exhausted" | "tool-call budget exhausted" if error.fatal => ErrorClass::Budget,
-        message if message.starts_with("run approval required for capability '") => ErrorClass::Approval,
+        "execution step budget exhausted"
+        | "token budget exhausted"
+        | "tool-call budget exhausted"
+            if error.fatal =>
+        {
+            ErrorClass::Budget
+        }
+        message if message.starts_with("run approval required for capability '") => {
+            ErrorClass::Approval
+        }
         _ => ErrorClass::Execution,
     }
 }

@@ -214,7 +214,6 @@ fn drain(runner: &mut Runner) -> (Vec<Update>, bool) {
     }
 }
 
-
 #[test]
 fn real_worker_and_cli_share_persistent_kernel_events() {
     let dir = tempfile::tempdir().unwrap();
@@ -233,14 +232,26 @@ fn real_worker_and_cli_share_persistent_kernel_events() {
         .env("CAMEL_LM_ENDPOINT", "http://127.0.0.1:1")
         .output()
         .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let messages: Vec<Message> = String::from_utf8(output.stdout).unwrap().lines()
-        .map(|line| serde_json::from_str(line).unwrap()).collect();
-    assert!(messages.iter().any(|message| matches!(message, Message::Result { value } if value == 123)));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let messages: Vec<Message> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(messages
+        .iter()
+        .any(|message| matches!(message, Message::Result { value } if value == 123)));
     let store = camel_audio_runtime::kernel::Store::open(&database).unwrap();
     let records = store.list(10).unwrap();
     assert_eq!(records.len(), 1);
-    assert_eq!(records[0].state, camel_audio_runtime::kernel::RunState::Succeeded);
+    assert_eq!(
+        records[0].state,
+        camel_audio_runtime::kernel::RunState::Succeeded
+    );
     let events = store.events(&records[0].id, 0, 100).unwrap();
     assert!(events.complete);
     assert!(messages.iter().any(|message| matches!(message, Message::Event { data: camel_audio_runtime::language::ExecutionEvent::Log { text } } if text.contains(records[0].id.as_str()))));
