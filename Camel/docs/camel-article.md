@@ -89,7 +89,7 @@ camel check issue-triage.camel
 `check` parses and validates the program without running the workflow, opening the microphone, calling a tool, or contacting a model. Then pass a report to the default `Main` workflow:
 
 ```text
-camel issue-triage.camel -- "The export button freezes on large projects."
+camel issue-triage.camel --approve model -- "The export button freezes on large projects."
 ```
 
 Add `--json` before `--` to print the workflow value and captured logs as JSON, or `--trace` to see execution events on stderr.
@@ -124,7 +124,7 @@ The language also experiments with host operations as declared tools. A tool dec
 
 Policies can allow named tools and set a call budget. The tool batch itself is not a transaction: if one handler succeeds before a later call fails, Camel does not roll back that first effect. Policies constrain model-requested calls; trusted Camel source and host code still require their own safeguards. This is a defined boundary, not an operating-system sandbox.
 
-An older `agent_planner.camel` sketch records an earlier attempt at a planner and email-oriented flow, including reusable agent calls and parallel work. It uses legacy `as` and `Console.Log` syntax that the current edition rejects, so it is a historical experiment rather than a working `0.2` example. Its presence is one reason the current article follows the specification and conformance fixtures instead of treating every old demo as supported behavior.
+The historical planner/email sketch used unsupported `as` and `Console.Log` syntax and is retained in Git history only. R00 replaced it with the supported [`agent_planner.camel`](../examples/agent_planner.camel): a bounded typed planner that may call `text.length`, with no email, file, network-tool, or shell effects. The CLI regression suite checks the repaired example without inference. Running it against a real model still requires `--approve model` and a compatible server.
 
 ### Audio became a library experiment
 

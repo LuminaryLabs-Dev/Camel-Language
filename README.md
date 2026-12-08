@@ -1,6 +1,6 @@
 # Camel — v.0.3.0
 
-Camel is a programming language for agentic workflows. The current Windows source candidate and distributable identify as **v.0.3.0**. The hosted Windows CI gate remains open, so this candidate is not tagged or published as a release.
+Camel is a programming language for agentic workflows. The current Windows source candidate and distributable identify as **v.0.3.0**. An earlier [Windows Preview 3.0](https://github.com/LuminaryLabs-Dev/Camel-Language/releases/tag/Camel-Preview-3.0) was published on October 18, 2026. The later main-branch candidate has not passed all hosted CI gates. See [R00 stabilization](docs/production/R00-stabilization.md) for the current engineering checkpoint.
 
 ## Install and build
 
@@ -65,7 +65,7 @@ pwsh -File scripts/stress-camel-0.3.ps1 `
 
 Set `CAMEL_LM_ENDPOINT` to the server root or `/v1` URL. Set `CAMEL_LM_TOKEN` when the server requires authentication; set `CAMEL_LM_TIMEOUT_SECONDS` to change the per-request timeout (default 300 seconds). The script passes the five `-Model1` through `-Model5` values into `CAMEL_STRESS_MODEL_1` through `CAMEL_STRESS_MODEL_5` for the Camel process. Each ID must identify a model available from that endpoint. `-TokenBudget` limits total reported tokens for the run, `-TimeoutSeconds` limits the full run, and `-PromptChars` sets the shared input size. The five agents allow no tools.
 
-Use `-ValidateOnly` to run the offline exhaustion probes and compile the checked-in five-model program without making model requests. Increase `-PromptChars`, `-TokenBudget`, or `-TimeoutSeconds` to apply more load. The harness does not exercise checkpoint/resume, cassette replay, provenance handoffs, or library-lock behavior.
+Use `-ValidateOnly` to run the offline exhaustion probes and check the actual checked-in five-model program without making model requests. Live mode sets the five model IDs only for the run, restores the prior environment afterward, and explicitly approves model inference; it does not approve other external capabilities. Increase `-PromptChars`, `-TokenBudget`, or `-TimeoutSeconds` to apply more load. The harness does not exercise checkpoint/resume, cassette replay, provenance handoffs, or library-lock behavior.
 
 ## Repository packages
 

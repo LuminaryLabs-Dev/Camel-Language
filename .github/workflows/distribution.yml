@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths: ["runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "docs/**", "conformance/**", "Camel/examples/**", "Camel/docs/**", "README.md", "LICENSE", ".gitignore", "scripts/**", ".github/workflows/**"]
+    paths: [".gitattributes", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "docs/**", "conformance/**", "Camel/examples/**", "examples/**", "Camel/docs/**", "README.md", "LICENSE", ".gitignore", "scripts/**", ".github/workflows/**"]
   workflow_dispatch:
     inputs:
       include_studio:
@@ -11,7 +11,7 @@ on:
         type: boolean
         default: true
   pull_request:
-    paths: ["runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "docs/**", "conformance/**", "Camel/examples/**", "Camel/docs/**", "README.md", "LICENSE", ".gitignore", "scripts/**", ".github/workflows/**"]
+    paths: [".gitattributes", "runtime/**", "studio/**", "installer/**", "packages/**", "libraries/**", "docs/**", "conformance/**", "Camel/examples/**", "examples/**", "Camel/docs/**", "README.md", "LICENSE", ".gitignore", "scripts/**", ".github/workflows/**"]
 permissions:
   contents: read
 jobs:
@@ -48,20 +48,27 @@ jobs:
           if ($actual -ne $expected) { throw 'Generated library lock differs from the committed lock.' }
       - run: cargo build --release --manifest-path installer/Cargo.toml --locked
       - name: Build Studio
-        if: github.event_name == 'pull_request' || inputs.include_studio
+        if: github.event_name != 'workflow_dispatch' || inputs.include_studio
         run: cargo build --release --manifest-path studio/Cargo.toml --locked
       - name: Package native distribution
         shell: pwsh
         run: |
-          $includeStudio = '${{ github.event_name == 'pull_request' || inputs.include_studio }}' -eq 'true'
-          ./scripts/package-preview.ps1 -IncludeStudio:$includeStudio
+          $includeStudio = '${{ github.event_name != 'workflow_dispatch' || inputs.include_studio }}' -eq 'true'
+          $archive = Join-Path $env:RUNNER_TEMP 'camel-candidate-setup.zip'
+          ./scripts/package-preview.ps1 -Output $archive -IncludeStudio:$includeStudio
       - name: Verify native install and repeated upgrade
         shell: pwsh
         run: |
-          $archive = @(Get-ChildItem Camel/dist/*-setup.zip)[0].FullName
+          $archive = Join-Path $env:RUNNER_TEMP 'camel-candidate-setup.zip'
           $bundle = Join-Path $env:RUNNER_TEMP 'camel-setup-bundle'
           $destination = Join-Path $env:RUNNER_TEMP 'camel-setup-installation'
           [IO.Compression.ZipFile]::ExtractToDirectory($archive, $bundle)
+          $manifest = Get-Content -LiteralPath (Join-Path $bundle 'BUNDLE_MANIFEST.json') -Raw | ConvertFrom-Json
+          $payload = Get-Content -LiteralPath (Join-Path $bundle 'INSTALLER_BUNDLE.json') -Raw | ConvertFrom-Json
+          foreach ($file in $manifest) {
+            $actual = (Get-FileHash -LiteralPath (Join-Path $bundle $file.path) -Algorithm SHA256).Hash
+            if ($actual -ne $file.sha256) { throw "Bundle checksum mismatch: $($file.path)" }
+          }
           $setup = if ($IsWindows) { Join-Path $bundle 'Camel-Setup.exe' } else { Join-Path $bundle 'camel-setup' }
           if (-not $IsWindows) { chmod u+x $setup }
           foreach ($attempt in 1..2) {
@@ -72,6 +79,10 @@ jobs:
               & $setup --bundle $bundle --install-to $destination --no-path
               if ($LASTEXITCODE -ne 0) { throw "Installer failed on pass $attempt." }
             }
+            foreach ($file in $payload.files) {
+              $actual = (Get-FileHash -LiteralPath (Join-Path $destination $file.path) -Algorithm SHA256).Hash
+              if ($actual -ne $file.sha256) { throw "Installed checksum mismatch on pass ${attempt}: $($file.path)" }
+            }
           }
           $camel = Join-Path $destination $(if ($IsWindows) { 'bin/camel.exe' } else { 'bin/camel' })
           & $camel --version
@@ -80,8 +91,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Installed Camel could not read its bundled catalog.' }
           & $camel library verify-lock (Join-Path $destination 'libraries/Camel.lock')
           if ($LASTEXITCODE -ne 0) { throw 'Installed Camel could not verify the bundled source lock.' }
+          $result = & $camel (Join-Path $destination 'Camel/examples/programming_core.camel') --json -- 6
+          if ($LASTEXITCODE -ne 0) { throw 'Installed Camel could not run the offline example.' }
+          $value = ($result | ConvertFrom-Json).value
+          if ($value.fibonacci -ne 8 -or $value.sumOfSquares -ne 91) { throw 'Installed offline example returned unexpected results.' }
       - uses: actions/upload-artifact@v4
         with:
           name: Camel-Setup-${{ runner.os }}-${{ runner.arch }}
-          path: Camel/dist/*-setup.zip
+          path: ${{ runner.temp }}/camel-candidate-setup.zip
           if-no-files-found: error

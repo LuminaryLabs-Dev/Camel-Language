@@ -504,7 +504,7 @@ fn tool_round_trip_preserves_assistant_call_and_result() {
     ]);
     let source = r#"tool int Count(string text){handler="text.length";} policy Allowed {allowTools=[Count];maxToolCalls=1;} agent A {model="m";tools=[Count];policy=Allowed;maxTurns=2;} workflow string Main(){return A.run("count").text;}"#;
     assert!(
-        matches!(hosted(source,Host {provider:Some(fake.clone()),..Host::default()}).unwrap().value,Value::String(s) if s=="five")
+        matches!(hosted(source,Host {provider:Some(fake.clone()),approved_capabilities:Some([Capability::Model].into_iter().collect()),..Host::default()}).unwrap().value,Value::String(s) if s=="five")
     );
     let requests = fake.requests.lock().unwrap();
     assert_eq!(requests[1]["messages"][2]["tool_calls"][0]["id"], "c1");

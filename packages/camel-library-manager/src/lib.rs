@@ -703,9 +703,34 @@ mod tests {
     #[test]
     fn checked_in_catalog_has_verified_lock_metadata() {
         let catalog = catalog(Some(CATALOG_PATH)).unwrap();
-        let lock = create_lock(&catalog, &["standard".into(), "audio".into()]).unwrap();
+        let lock = create_lock(
+            &catalog,
+            &["standard".into(), "audio".into(), "caravan".into()],
+        )
+        .unwrap();
         verify_lock(&lock).unwrap();
-        assert_eq!(lock.libraries.len(), 2);
+        assert_eq!(lock.libraries.len(), 3);
+
+        let checked_in = Path::new(CATALOG_PATH).with_file_name("Camel.lock");
+        let directory = tempfile::tempdir().unwrap();
+        let generated = directory.path().join("Camel.lock");
+        write_lock(&generated, &lock).unwrap();
+        let expected = fs::read(checked_in).unwrap();
+        let actual = fs::read(generated).unwrap();
+        assert_eq!(actual, expected, "lockfile bytes must be canonical");
+        assert!(!actual.contains(&b'\r'));
+
+        // Only localPath entries are bound to workspace bytes; remote libraries
+        // are pinned to an immutable revision and verified when downloaded.
+        let repository = Path::new(CATALOG_PATH).parent().unwrap().parent().unwrap();
+        for library in &lock.libraries {
+            if let Some(local) = &library.local_path {
+                for relative in &library.files {
+                    let bytes = fs::read(repository.join(local).join(relative)).unwrap();
+                    verify_file_checksum(library, relative, &bytes).unwrap();
+                }
+            }
+        }
     }
 
     #[test]

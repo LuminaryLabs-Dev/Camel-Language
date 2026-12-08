@@ -1,24 +1,16 @@
+version "0.2";
+
+// Requires a compatible model endpoint and explicit model approval to run.
+// camel check Camel/examples/agent_planner.camel is entirely offline.
 record Plan {
     string topic;
     string[] actions;
     string[] uncertainties;
 }
 
-record EmailSendData {
-	string sender;
-	string cc;
-	string bcc;
-	string body;
-}
-
 tool int CharacterCount(string text) {
     description = "Count Unicode scalar characters in supplied text.";
     handler = "text.length";
-}
-
-tool EmailSendData EmailSetup(EmailSendData sendData) {
-		sender = sendData.sender ;
-		body = sendData.body;
 }
 
 policy ReasonOnly {
@@ -40,28 +32,8 @@ agent Planner {
     retries = 1;
 }
 
-agent EmailPlanner {
-    model = env("CAMEL_LM_MODEL", "LiquidAI/LFM2.5-1.2B-Thinking");
-    system = "This will write emails, gloopty gloopty glooo";
-    response = Plan;
-    tools = [EmailSetup];
-    policy = ReasonOnly;
-    maxTurns = 4;
-    retries = 1;
-}
-
-AgentResult Ask(Agent worker, string prompt) {
-    return await worker.run(prompt);
-}
-
 workflow Plan Main(string notes, string topic = "general") {
-    Task<AgentResult> work = spawn Ask(Planner, $"Topic: {topic}\nNotes: {notes}");
+    Task<AgentResult> work = spawn Planner.run($"Topic: {topic}\nNotes: {notes}");
     AgentResult result = await work;
-
-	Task<AgentResult> emailWork = spawn Ask(Planner, $"Topic: {topic}\nNotes: {notes}");
-	AgentResult emailToSendWork= await emailWork;
-	
-	Console.Log((emailToSendWork as EmailSendData).body)
-	
     return result.data;
 }

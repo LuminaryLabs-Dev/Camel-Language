@@ -1,4 +1,6 @@
-# Camel and LM Studio
+# Camel and LM Studio — historical alpha design notes
+
+> **Historical / not executable guidance for the current runtime.** The commands, native mode, `lm.*` functions, model-management APIs and streaming features below describe an earlier design. They are not advertised as implemented in edition 0.2. For supported CLI configuration, HTTP adapter behavior, explicit approvals, and current limits, see the [runtime README](../../runtime/README.md), [language specification](../../docs/LANGUAGE_SPEC.md), and [Studio README](../../studio/README.md). The original material is preserved below for reference only.
 
 Camel treats LM Studio as its primary local inference and model-management runtime.
 

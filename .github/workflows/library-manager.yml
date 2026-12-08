@@ -1,18 +1,20 @@
 name: Camel library manager
 on:
   push:
-    paths: ["packages/camel-library-manager/**", "libraries/**", ".github/workflows/library-manager.yml"]
+    paths: [".gitattributes", "packages/camel-library-manager/**", "libraries/**", ".github/workflows/library-manager.yml"]
   pull_request:
-    paths: ["packages/camel-library-manager/**", "libraries/**", ".github/workflows/library-manager.yml"]
+    paths: [".gitattributes", "packages/camel-library-manager/**", "libraries/**", ".github/workflows/library-manager.yml"]
   workflow_dispatch:
 jobs:
   package:
     strategy:
       matrix:
-        os: [windows-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Exercise CRLF checkout policy on byte-pinned sources
+        run: git -c core.autocrlf=true checkout-index --force -- libraries/Camel.lock libraries/audio/note_summarizer.camel libraries/caravan/caravan.camel libraries/standard/core.camel
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

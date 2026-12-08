@@ -45,10 +45,15 @@ fn library_lock_command_creates_a_reproducible_lock_that_verifies_offline() {
     let catalog = root().join("libraries/index.json");
     let first = dir.path().join("first.lock");
     let second = dir.path().join("second.lock");
-    for output in [&first, &second] {
+    for (output, roots) in [
+        (&first, ["standard", "audio", "caravan"]),
+        (&second, ["caravan", "audio", "standard"]),
+    ] {
         let result = Command::new(env!("CARGO_BIN_EXE_camel"))
             .current_dir(root())
-            .args(["library", "lock", "standard", "audio", "--catalog"])
+            .args(["library", "lock"])
+            .args(roots)
+            .arg("--catalog")
             .arg(&catalog)
             .arg("--output")
             .arg(output)
@@ -60,10 +65,14 @@ fn library_lock_command_creates_a_reproducible_lock_that_verifies_offline() {
             String::from_utf8_lossy(&result.stderr)
         );
     }
+    let generated = std::fs::read(&first).unwrap();
+    assert_eq!(generated, std::fs::read(&second).unwrap());
     assert_eq!(
-        std::fs::read(&first).unwrap(),
-        std::fs::read(&second).unwrap()
+        generated,
+        std::fs::read(root().join("libraries/Camel.lock")).unwrap(),
+        "generated library lock must match the checked-out bytes"
     );
+    assert!(!generated.contains(&b'\r'));
     let verified = Command::new(env!("CARGO_BIN_EXE_camel"))
         .current_dir(root())
         .arg("library")
@@ -76,6 +85,58 @@ fn library_lock_command_creates_a_reproducible_lock_that_verifies_offline() {
         "{}",
         String::from_utf8_lossy(&verified.stderr)
     );
+}
+
+#[test]
+fn advertised_examples_check_without_inference() {
+    let home = tempfile::tempdir().unwrap();
+    // Exercise the real offline workspace-package installer.
+    let installed = Command::new(env!("CARGO_BIN_EXE_camel"))
+        .current_dir(root())
+        .env("CAMEL_HOME", home.path())
+        .args(["library", "install", "caravan", "--catalog"])
+        .arg(root().join("libraries/index.json"))
+        .output()
+        .unwrap();
+    assert!(
+        installed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&installed.stderr)
+    );
+
+    // Stage a bundled audio fixture, not a network install, to test import resolution.
+    let audio = home.path().join("libraries/audio");
+    std::fs::create_dir_all(&audio).unwrap();
+    std::fs::copy(
+        root().join("libraries/audio/note_summarizer.camel"),
+        audio.join("note_summarizer.camel"),
+    )
+    .unwrap();
+
+    for example in [
+        "Camel/examples/agent_planner.camel",
+        "Camel/examples/audio_note_summarizer.camel",
+        "Camel/examples/audio_note_summarizer_installed.camel",
+        "Camel/examples/multi_model_review.camel",
+        "Camel/examples/orchestration.camel",
+        "Camel/examples/programming_core.camel",
+        "Camel/examples/stress_five_models.camel",
+        "examples/caravan_api.camel",
+        "examples/caravan_grid2d.camel",
+    ] {
+        let checked = Command::new(env!("CARGO_BIN_EXE_camel"))
+            .current_dir(root())
+            .env("CAMEL_HOME", home.path())
+            .env("CAMEL_LM_ENDPOINT", "http://127.0.0.1:1")
+            .args(["check", example])
+            .output()
+            .unwrap();
+        assert!(
+            checked.status.success(),
+            "{example}: {}",
+            String::from_utf8_lossy(&checked.stderr)
+        );
+    }
 }
 
 #[test]
@@ -117,6 +178,58 @@ fn cli_blocks_model_calls_without_explicit_run_approval() {
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr)
         .contains("approval required for capability 'model'"));
+}
+
+#[test]
+fn cli_pure_tools_need_no_approval_but_remain_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("pure.camel");
+    std::fs::write(
+        &source,
+        r#"tool int Count(string text){handler="text.length";} workflow int Main(){return Count("abc")+Count("de");}"#,
+    )
+    .unwrap();
+
+    let success = Command::new(env!("CARGO_BIN_EXE_camel"))
+        .arg(&source)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(
+        success.status.success(),
+        "{}",
+        String::from_utf8_lossy(&success.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&success.stdout).unwrap();
+    assert_eq!(json["value"], 5);
+    assert_eq!(json["usage"]["toolCalls"], 2);
+
+    let limited = Command::new(env!("CARGO_BIN_EXE_camel"))
+        .arg(&source)
+        .args(["--tool-calls", "1"])
+        .output()
+        .unwrap();
+    assert!(!limited.status.success());
+    assert!(String::from_utf8_lossy(&limited.stderr).contains("tool-call budget exhausted"));
+}
+
+#[test]
+fn cli_pure_tool_execution_does_not_authorize_file_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("effects.camel");
+    std::fs::write(
+        &source,
+        r#"tool int Count(string text){handler="text.length";} tool string Write(string path,string text){handler="files.write";} workflow Main(){assert(Count("a")==1);Write("blocked.txt","not authorized");}"#,
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_camel"))
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("approval required for capability 'file-write'"));
+    assert!(!dir.path().join("blocked.txt").exists());
 }
 
 #[test]

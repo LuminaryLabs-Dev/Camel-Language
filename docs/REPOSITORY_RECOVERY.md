@@ -1,5 +1,7 @@
 # Repository Recovery Notes
 
+> Historical snapshot of the September 4, 2026 recovery investigation, not the current repository inventory or supported example catalog. The source-backed runtime now exists. Follow the [language specification](LANGUAGE_SPEC.md), [runtime guide](../runtime/README.md), and [R00 audit](production/R00-stabilization.md). Recovered alpha distributions and their examples are reference artifacts, not current conformance fixtures.
+
 ## Recovery date
 
 2026-09-04
