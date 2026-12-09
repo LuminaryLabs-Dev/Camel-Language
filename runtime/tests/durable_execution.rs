@@ -285,10 +285,7 @@ fn recover_expired(store: &DurableStore, id: &JobId) -> JobStatus {
         if job.status != JobStatus::Running {
             return job.status;
         }
-        assert!(
-            start.elapsed() < timeout,
-            "lease failed to expire"
-        );
+        assert!(start.elapsed() < timeout, "lease failed to expire");
         thread::sleep(Duration::from_millis(20));
     }
 }
