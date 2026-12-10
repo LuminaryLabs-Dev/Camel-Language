@@ -1,0 +1,25 @@
+version "0.2";
+
+// Typed handoff contracts for the R04 offline society demonstration.
+// Ordinary Camel 0.2 records: no privileged native syntax.
+record SocietyResearch {
+    string observation;
+    int target;
+}
+record SocietyPlan {
+    string strategy;
+    string language;
+}
+record SocietyArtifact {
+    string name;
+    string source;
+    int answer;
+}
+record SocietyReview {
+    bool accepted;
+    string detail;
+}
+record SocietyDecision {
+    bool accepted;
+    string detail;
+}

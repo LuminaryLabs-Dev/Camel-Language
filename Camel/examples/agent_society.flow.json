@@ -1,0 +1,272 @@
+{
+  "version": 1,
+  "name": "offline-build-society",
+  "supervisor": "supervisor",
+  "members": [
+    {
+      "id": "supervisor",
+      "role": "supervisor",
+      "parent": null,
+      "agent": null,
+      "capabilities": [],
+      "budget": {
+        "steps": 18000,
+        "tasks": 12,
+        "tool_calls": 48,
+        "tokens": 6144
+      }
+    },
+    {
+      "id": "researcher",
+      "role": "researcher",
+      "parent": "supervisor",
+      "agent": null,
+      "capabilities": [],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 1024
+      }
+    },
+    {
+      "id": "planner",
+      "role": "planner",
+      "parent": "supervisor",
+      "agent": null,
+      "capabilities": [],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 1024
+      }
+    },
+    {
+      "id": "builder",
+      "role": "builder",
+      "parent": "supervisor",
+      "agent": null,
+      "capabilities": [],
+      "budget": {
+        "steps": 6000,
+        "tasks": 4,
+        "tool_calls": 16,
+        "tokens": 2048
+      }
+    },
+    {
+      "id": "reviewer",
+      "role": "reviewer",
+      "parent": "supervisor",
+      "agent": null,
+      "capabilities": [],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 1024
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "research",
+      "member": "researcher",
+      "entry": "Research",
+      "depends_on": [],
+      "inputs": [
+        {
+          "kind": "literal",
+          "value": "Produce a program returning 42"
+        }
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 1024
+      },
+      "checks": [],
+      "repair_entry": null,
+      "max_repairs": 0
+    },
+    {
+      "id": "plan",
+      "member": "planner",
+      "entry": "Plan",
+      "depends_on": [],
+      "inputs": [
+        {
+          "kind": "literal",
+          "value": "Use a single typed workflow"
+        }
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 1024
+      },
+      "checks": [],
+      "repair_entry": null,
+      "max_repairs": 0
+    },
+    {
+      "id": "build",
+      "member": "builder",
+      "entry": "Build",
+      "depends_on": [
+        "research",
+        "plan"
+      ],
+      "inputs": [
+        {
+          "kind": "from_task",
+          "task": "research"
+        },
+        {
+          "kind": "from_task",
+          "task": "plan"
+        }
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 1024
+      },
+      "checks": [
+        {
+          "id": "answer",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/answer",
+            "expected": 42
+          }
+        },
+        {
+          "id": "source",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/source",
+            "expected": "workflow int Main() { return 42; }"
+          }
+        }
+      ],
+      "repair_entry": "RepairBuild",
+      "max_repairs": 1
+    },
+    {
+      "id": "review",
+      "member": "reviewer",
+      "entry": "Review",
+      "depends_on": [
+        "build"
+      ],
+      "inputs": [
+        {
+          "kind": "from_task",
+          "task": "build"
+        }
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 1024
+      },
+      "checks": [],
+      "repair_entry": null,
+      "max_repairs": 0
+    },
+    {
+      "id": "supervise",
+      "member": "supervisor",
+      "entry": "Supervise",
+      "depends_on": [
+        "build",
+        "review"
+      ],
+      "inputs": [
+        {
+          "kind": "from_task",
+          "task": "build"
+        },
+        {
+          "kind": "from_task",
+          "task": "review"
+        }
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 1024
+      },
+      "checks": [],
+      "repair_entry": null,
+      "max_repairs": 0
+    }
+  ],
+  "parallelism": 2,
+  "max_fan_out": 4,
+  "max_actions": 32,
+  "max_rejections": 1,
+  "wall_timeout_ms": 120000,
+  "publication": {
+    "source_task": "build",
+    "supervisor_task": "supervise",
+    "evidence_tasks": [
+      "research",
+      "plan",
+      "review"
+    ],
+    "checks": [
+      {
+        "task": "build",
+        "check": {
+          "id": "artifact-source",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/source",
+            "expected": "workflow int Main() { return 42; }"
+          }
+        }
+      },
+      {
+        "task": "build",
+        "check": {
+          "id": "artifact-answer",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/answer",
+            "expected": 42
+          }
+        }
+      },
+      {
+        "task": "review",
+        "check": {
+          "id": "independent-review",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/accepted",
+            "expected": true
+          }
+        }
+      },
+      {
+        "task": "supervise",
+        "check": {
+          "id": "supervisor-decision",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/accepted",
+            "expected": true
+          }
+        }
+      }
+    ]
+  }
+}

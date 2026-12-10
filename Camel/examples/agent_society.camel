@@ -1,0 +1,26 @@
+version "0.2";
+using "../../libraries/society/contracts.camel";
+
+// Deterministic offline role handlers. The graph, not these handlers,
+// owns authority, parallel dispatch, verification and repair budgets.
+workflow SocietyResearch Research(string goal) {
+    return new SocietyResearch { observation = goal, target = 42 };
+}
+workflow SocietyPlan Plan(string goal) {
+    return new SocietyPlan { strategy = goal, language = "Camel" };
+}
+workflow SocietyArtifact Build(SocietyResearch evidence, SocietyPlan plan) {
+    return new SocietyArtifact { name = "answer.camel", source = "workflow int Main() { return 41; }", answer = 41 };
+}
+workflow SocietyArtifact RepairBuild(SocietyResearch evidence, SocietyPlan plan, SocietyArtifact previous, string[] failures) {
+    return new SocietyArtifact { name = "answer.camel", source = "workflow int Main() { return 42; }", answer = evidence.target };
+}
+workflow SocietyReview Review(SocietyArtifact artifact) {
+    return new SocietyReview { accepted = artifact.answer == 42, detail = "Checked expected answer" };
+}
+workflow SocietyDecision Supervise(SocietyArtifact artifact, SocietyReview review) {
+    return new SocietyDecision { accepted = review.accepted && artifact.answer == 42, detail = "Evidence ready for host gate" };
+}
+workflow string Main() {
+    return "Compile and run the accompanying agent_society.flow.json with camel society.";
+}
