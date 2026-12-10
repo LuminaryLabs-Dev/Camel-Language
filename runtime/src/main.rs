@@ -14,6 +14,10 @@ use std::{
     sync::Arc,
 };
 
+mod memory_cli {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/memory_cli.rs"));
+}
+
 mod build_identity {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -47,6 +51,7 @@ struct Options {
     replay_cassette: Option<PathBuf>,
     evaluation_report: Option<PathBuf>,
     kernel_db: Option<PathBuf>,
+    memory_db: Option<PathBuf>,
     capture_result: bool,
     durable: bool,
     resume_job: Option<JobId>,
@@ -57,6 +62,9 @@ struct Options {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     build_identity::handle_build_info(&args);
+    if args.first().is_some_and(|s| s == "memory") {
+        return memory_cli::command(&args[1..]);
+    }
     if args.first().is_some_and(|s| s == "jobs") {
         return durable_command(&args[1..]);
     }
@@ -105,7 +113,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let args = program.parse_arguments(&options.entry, &options.args)?;
-    if options.durable
+    if (options.durable || options.memory_db.is_some())
         && (options.checkpoint.is_some()
             || options.resume.is_some()
             || options.record_cassette.is_some()
@@ -113,7 +121,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             || options.evaluation_report.is_some())
     {
         return Err(
-            "durable execution cannot be combined with legacy checkpoint/cassette/report options"
+            "durable execution or scoped memory cannot be combined with legacy checkpoint/cassette/report options"
                 .into(),
         );
     }
@@ -149,6 +157,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         cassette,
         ..Host::default()
     };
+    if let Some(path) = &options.memory_db {
+        host.bind_memory(memory_cli::bind(path)?)?;
+    }
     if options.trace {
         eprintln!(
             "executing workflow {} from {} (step {}, tool-call {}, token {}, time {}s budgets)",
@@ -665,6 +676,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         replay_cassette: None,
         evaluation_report: None,
         kernel_db: None,
+        memory_db: None,
         capture_result: false,
         durable: false,
         resume_job: None,
@@ -706,6 +718,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             | "--lease-ms"
             | "--max-attempts"
             | "--retry-delay-ms"
+            | "--memory-db"
             | "--kernel-db" => {
                 let flag = &args[i];
                 i += 1;
@@ -761,6 +774,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
                     "--replay-cassette" => o.replay_cassette = Some(PathBuf::from(value)),
                     "--evaluation-report" => o.evaluation_report = Some(PathBuf::from(value)),
                     "--kernel-db" => o.kernel_db = Some(PathBuf::from(value)),
+                    "--memory-db" => o.memory_db = Some(PathBuf::from(value)),
                     "--resume-job" => {
                         o.durable = true;
                         o.resume_job = Some(value.parse().map_err(|_| "invalid durable job ID")?);
@@ -834,6 +848,8 @@ fn help() {
   camel runs <database> <list|inspect|events|follow|cancel|artifacts|export|backup|restore> ...
   camel run <file.camel> --durable --kernel-db <database> [--enqueue|--resume-job <job-id>] [--suspend-ms N] -- [arguments]
   camel jobs <database> <list|inspect|events|effects|recover|cancel|result|reconcile> ...
+  camel memory <database> <init|agents|agent-create|grant|remember|verify|recall|forget|...> ...
+  camel run <file.camel> --memory-db <database> --approve memory-read [--approve memory-write]
   camel --gui [file.camel]
   camel --update [extracted-distribution-folder]
   camel library [list|search <query>|install <name>|update <name>|remove <name>] [--catalog <path-or-url>]
@@ -860,6 +876,9 @@ Use the same source, arguments, approvals, model configuration and limits with -
 --lease-ms, --max-attempts, --retry-delay-ms and --timeout-seconds define persistent recovery policy.
 Uncertain external effects block recovery until an operator reconciles the outcome.
 Use camel jobs <database> for logical job status and effect receipt inspection.
+--memory-db binds an agent-only grant supplied in CAMEL_MEMORY_TOKEN (never a workflow argument).
+Memory read/write have separate approvals; agent policies must allowMemoryRead/allowMemoryWrite.
+Use camel memory <database> help for lifecycle, retention, verification and scoped recall.
 --gui launches Camel Studio; set CAMEL_STUDIO_PATH to select its executable.
 --update opens setup from a local extracted distribution (defaults to the current folder); it does not use the internet.
 The camel-audio-runtime executable is an alias for this same interpreter."#

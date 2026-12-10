@@ -254,6 +254,8 @@ pub(super) fn check_diagnostics(p: &Program) -> Vec<(Error, &'static str)> {
                     "allowNetwork",
                     "allowFileRead",
                     "allowFileWrite",
+                    "allowMemoryRead",
+                    "allowMemoryWrite",
                     "allowShell",
                 ],
                 &p.sites[name],

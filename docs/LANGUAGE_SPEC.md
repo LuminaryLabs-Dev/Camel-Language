@@ -1,4 +1,4 @@
-# Camel v.0.3.1 candidate language specification (edition 0.2)
+# Camel v.0.4.0 candidate language specification (edition 0.2)
 
 Status: implemented interpreter baseline, not a stable 1.0 contract. This document describes `runtime/`, not every feature claimed by the recovered alpha article. Where they differ, this specification and executable conformance tests define the preview.
 
@@ -206,3 +206,8 @@ Audio capture is record-then-process, not streamed transcription. The backend's 
 4. Native or bytecode compilation, formatting, debugger/source maps, editor/LSP tooling, and release/install infrastructure.
 
 These are language-development milestones, not hidden features of the preview. The recovered alpha demo and architecture article remain historical references; no full feature parity is claimed.
+
+
+## R03 optional scoped memory
+
+No new grammar or language edition is introduced. The bundled local source library `libraries/memory/memory.camel` declares typed records and tools using ordinary 0.2 syntax. A host binds exactly one agent-only grant before execution. Runtime approvals `memory-read` and `memory-write` are independent of ordinary filesystem permissions. Policies may declare `allowMemoryRead` and `allowMemoryWrite` (default false); offered memory tools require the matching persistent agent declaration, an allowlisted tool, the corresponding policy flag and run approval. A matching agent with `allowMemoryRead = true` may receive bounded verified memory context as untrusted reference data. `EvidenceProvenance` retains its legacy required fields and admits an optional structured `memory` envelope with persistent agent/scope IDs, config/state revisions and actual retrieval citations. The envelope identifies evidence, not the truth of the model response. It is preserved when the complete result is handed off. Legacy results remain unchanged. A model may propose memory or explicitly save its state, but cannot authenticate, issue grants, promote records or delete memory. These require the separately authorized owner API. Native memory declaration syntax is deferred until the library contract is stable. See [R03](production/R03-persistent-intelligence.md).

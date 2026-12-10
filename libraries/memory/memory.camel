@@ -1,0 +1,61 @@
+version "0.2";
+
+// Local source library for R03. Bound by a host-only agent grant;
+// never accepts an arbitrary scope ID, principal or owner credential.
+record MemoryDraft {
+    string kind;
+    string text;
+    any ttl_ms;
+    string[] links;
+}
+record MemoryRecord {
+    string id;
+    string scope_id;
+    string agent_id;
+    string kind;
+    string text;
+    object provenance;
+    string verification;
+    any attestation;
+    int created_ms;
+    any expires_ms;
+}
+record MemoryHit {
+    MemoryRecord memory;
+    int matched_terms;
+}
+record MemoryAgentState {
+    string agent_id;
+    int revision;
+    any value;
+}
+record MemoryHistoryRef {
+    string kind;
+    string reference;
+    any sha256;
+}
+record MemoryHistoryRecord {
+    int sequence;
+    MemoryHistoryRef reference;
+    int created_ms;
+}
+tool MemoryHit[] RecallMemory(string query, bool verifiedOnly = true, int limit = 8, int contextBudget = 4096) {
+    handler = "memory.recall";
+    description = "Recall scoped records with their actual verification state and citations.";
+}
+tool MemoryRecord ProposeMemory(MemoryDraft draft) {
+    handler = "memory.propose";
+    description = "Propose unverified memory in the bound agent's own scope. Only an authorized owner can verify.";
+}
+tool MemoryAgentState ReadAgentState() {
+    handler = "memory.state";
+    description = "Read the bound agent's latest state and compare-and-swap revision.";
+}
+tool MemoryAgentState SaveAgentState(int expectedRevision, any value) {
+    handler = "memory.save_state";
+    description = "Save state if expected revision still matches.";
+}
+tool MemoryHistoryRecord LinkAgentHistory(MemoryHistoryRef reference) {
+    handler = "memory.append_history";
+    description = "Record an opaque conversation, run, job or artifact reference, not a permission to read it.";
+}

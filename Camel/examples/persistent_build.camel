@@ -1,0 +1,25 @@
+version "0.2";
+using "../../libraries/memory/memory.camel";
+
+policy BuildMemoryPolicy {
+    allowTools = [RecallMemory, ProposeMemory, ReadAgentState, SaveAgentState, LinkAgentHistory];
+    maxToolCalls = 5;
+    allowMemoryRead = true;
+    allowMemoryWrite = true;
+}
+agent BuildDoctor {
+    model = env("CAMEL_LM_MODEL", "local");
+    system = "Diagnose a build issue using verified evidence. Explain uncertainty. Propose only unverified memories.";
+    tools = [RecallMemory, ProposeMemory, ReadAgentState, SaveAgentState, LinkAgentHistory];
+    policy = BuildMemoryPolicy;
+    maxTurns = 4;
+}
+workflow AgentResult Main(string issue) {
+    return BuildDoctor.run(issue);
+}
+workflow MemoryRecord ProposeFix(string observation) {
+    return ProposeMemory(new MemoryDraft { kind = "procedural", text = observation, ttl_ms = null, links = [] });
+}
+workflow MemoryHit[] RecallFix(string issue) {
+    return RecallMemory(issue);
+}

@@ -1,0 +1,3 @@
+version "0.2";
+using "../../../libraries/memory/memory.camel";
+workflow MemoryHit[] Main() { return RecallMemory(42); }

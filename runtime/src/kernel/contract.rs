@@ -103,6 +103,9 @@ identity!(RunId, "run_v1_");
 identity!(JobId, "job_v1_");
 identity!(TaskId, "task_v1_");
 identity!(AgentId, "agent_v1_");
+identity!(ScopeId, "scope_v1_");
+identity!(MemoryId, "memory_v1_");
+identity!(GrantId, "grant_v1_");
 identity!(EffectId, "effect_v1_");
 identity!(ArtifactId, "artifact_v1_");
 

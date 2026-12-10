@@ -207,6 +207,7 @@ impl StaticChecker<'_> {
                             Type::named("int")
                         }
                         "tools" => Type::Array(Box::new(Type::named("string"))),
+                        "memory" => Type::named("object"),
                         _ => Type::named("any"),
                     }),
                     (Type::Named(n), field) if self.program.records.contains_key(n) => self

@@ -307,6 +307,8 @@ pub struct Studio {
     checkpoint_path: String,
     resume_checkpoint: bool,
     durable_enabled: bool,
+    memory_enabled: bool,
+    memory_database: String,
     durable_database: String,
     durable_resume_job: String,
     durable_suspend: bool,
@@ -378,6 +380,8 @@ impl Studio {
             checkpoint_path: String::new(),
             resume_checkpoint: false,
             durable_enabled: false,
+            memory_enabled: false,
+            memory_database: String::new(),
             durable_database: String::new(),
             durable_resume_job: String::new(),
             durable_suspend: false,
@@ -665,7 +669,23 @@ impl Studio {
         } else {
             None
         };
+        let memory_database = if self.memory_enabled {
+            if self.memory_database.trim().is_empty()
+                || self.resume_checkpoint
+                || !checkpoint.is_empty()
+                || self.replay_cassette
+                || !cassette.is_empty()
+                || !self.evaluation_report_path.trim().is_empty()
+            {
+                self.notice=Some("Enter a provisioned memory database and clear legacy checkpoint/cassette options.".into());
+                return;
+            }
+            Some(PathBuf::from(self.memory_database.trim()))
+        } else {
+            None
+        };
         let artifacts = RunArtifacts {
+            memory_database,
             durable,
             checkpoint: (!self.resume_checkpoint && !checkpoint.is_empty())
                 .then(|| PathBuf::from(checkpoint)),
@@ -1457,6 +1477,8 @@ impl Studio {
                     ("microphone", "Microphone capture"),
                     ("file-read", "File reads"),
                     ("file-write", "File writes"),
+                    ("memory-read", "Scoped memory reads"),
+                    ("memory-write", "Scoped memory proposals/state writes"),
                     ("network", "Network access"),
                     ("shell", "Shell access"),
                 ] {
@@ -1470,6 +1492,12 @@ impl Studio {
                     }
                 }
                 ui.separator();
+                ui.checkbox(&mut self.memory_enabled,"Persistent agent memory (scoped grant)");
+                if self.memory_enabled {
+                    ui.add(egui::TextEdit::singleline(&mut self.memory_database).hint_text("Provisioned memory SQLite path").desired_width(320.0));
+                    ui.label("Launch Studio with an agent-only CAMEL_MEMORY_TOKEN. Memory is never promoted by the model; use the memory CLI for owner verification and deletion.");
+                    ui.separator();
+                }
                 ui.checkbox(&mut self.durable_enabled, "Durable job (retain sensitive checkpoints, receipts and results)");
                 if self.durable_enabled {
                     ui.label("Use a private SQLite path. Confirmed effects replay; uncertain effects block.");
@@ -1747,6 +1775,8 @@ fn display_detail_name(name: &str) -> &str {
         "allowNetwork" => "Network access",
         "allowFileRead" => "File access",
         "allowFileWrite" => "File changes",
+        "allowMemoryRead" => "Scoped memory reads",
+        "allowMemoryWrite" => "Scoped memory proposals",
         "allowShell" => "Command access",
         "policy" => "Safety rules",
         "response" => "Response format",

@@ -34,6 +34,8 @@ pub struct RunArtifacts {
     pub evaluation_report: Option<PathBuf>,
     #[serde(default)]
     pub durable: Option<DurableRunOptions>,
+    #[serde(default)]
+    pub memory_database: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -94,7 +96,7 @@ fn execute_inner(
     let result = (|| {
         let program = CompiledProgram::load(path)?;
         let args = program.parse_arguments(entry, raw)?;
-        if artifacts.durable.is_some()
+        if (artifacts.durable.is_some() || artifacts.memory_database.is_some())
             && (artifacts.checkpoint.is_some()
                 || artifacts.resume.is_some()
                 || artifacts.record_cassette.is_some()
@@ -103,7 +105,7 @@ fn execute_inner(
         {
             return Err(Error::at(
                 &site,
-                "durable execution cannot use legacy checkpoint/cassette files",
+                "durable execution or scoped memory cannot use legacy checkpoint/cassette files",
             ));
         }
         if artifacts.record_cassette.is_some() && artifacts.replay_cassette.is_some() {
@@ -158,6 +160,20 @@ fn execute_inner(
             cassette,
             ..Host::default()
         };
+        if let Some(database) = &artifacts.memory_database {
+            use camel_audio_runtime::kernel::memory::{Credential, MemoryStore};
+            if !database.is_file() {
+                return Err(Error::at(
+                    &site,
+                    "memory database must already be provisioned",
+                ));
+            }
+            let session = MemoryStore::open(database)
+                .and_then(|store| store.bind(Credential::from_environment()?))
+                .map_err(|e| Error::at(&site, e.to_string()))?;
+            host.bind_memory(session)
+                .map_err(|e| Error::at(&site, e.to_string()))?;
+        }
         if let Some(durable) = &artifacts.durable {
             let store = DurableStore::open(&durable.database)
                 .map_err(|error| Error::at(&site, error.to_string()))?;
