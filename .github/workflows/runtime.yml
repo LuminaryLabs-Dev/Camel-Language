@@ -32,6 +32,8 @@ jobs:
         run: cargo test --manifest-path runtime/Cargo.toml --locked --test kernel
       - name: Verify R02 real process crash recovery and durable replay
         run: cargo test --manifest-path runtime/Cargo.toml --locked --test durable_execution -- --nocapture
+      - name: Verify R03 persistent agent memory and isolation
+        run: cargo test --manifest-path runtime/Cargo.toml --locked --test persistent_memory -- --nocapture
       - name: Verify source library lock reproducibility
         shell: pwsh
         run: |

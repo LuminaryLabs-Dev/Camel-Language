@@ -156,6 +156,7 @@ fn advertised_examples_check_without_inference() {
 
     for example in [
         "Camel/examples/agent_planner.camel",
+        "Camel/examples/persistent_build.camel",
         "Camel/examples/audio_note_summarizer.camel",
         "Camel/examples/audio_note_summarizer_installed.camel",
         "Camel/examples/multi_model_review.camel",

@@ -413,6 +413,9 @@ impl Engine {
                 }
             }
         }
+        if let Some(memory)=&self.host.memory{
+            memory.ensure_current().map_err(|e|durable_error(&site,e))?;
+        }
         operation.success = result.is_ok();
         Ok(Execution {
             value: result?,

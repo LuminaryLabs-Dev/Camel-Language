@@ -410,6 +410,15 @@ impl MemoryStore {
     pub fn recall(&self,c:&Credential,id:&AgentId,query:&RecallQuery)->KernelResult<Vec<MemoryHit>>{
         self.access(c,|tx,g|recall(tx,g,id,query))
     }
+    pub fn records(&self,c:&Credential,id:&AgentId,limit:u32)->KernelResult<Vec<MemoryRecord>>{
+        if !(1..=1000).contains(&limit){return Err(invalid("record limit must be 1..1000"));}
+        self.access(c,|tx,g|{
+            read_agent(tx,g,id)?;
+            let mut q=tx.prepare("SELECT id FROM memory_records WHERE scope_id=?1 AND agent_id=?2 AND (expires_ms IS NULL OR expires_ms>?3) ORDER BY created_ms DESC,id DESC LIMIT ?4").map_err(db)?;
+            let ids=q.query_map(params![g.scope.as_str(),id.as_str(),now_ms(),limit],|r|r.get::<_,String>(0)).map_err(db)?;
+            ids.map(|row|read_memory(tx,g,id,&row.map_err(db)?.parse()?)).collect()
+        })
+    }
     /// Bind runtime access to an agent-only grant; an owner credential is
     /// intentionally rejected so models cannot inherit verification rights.
     pub fn bind(&self,c:Credential)->KernelResult<MemorySession>{
