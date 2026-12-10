@@ -227,8 +227,9 @@ fn read_json<T:serde::de::DeserializeOwned>(path:impl AsRef<Path>)->KernelResult
     use std::io::Read;
     let file=std::fs::File::open(path).map_err(|_|invalid("cannot open society definition"))?;
     let mut bytes=Vec::new();
-    file.take(MAX_FLOW_BYTES as u64+1).read_to_end(&mut bytes).map_err(|_|invalid("cannot read society definition"))?;
-    if bytes.len()>MAX_FLOW_BYTES{return Err(invalid("society definition exceeds 256 KiB"));}
+    // A sealed registry includes a small envelope in addition to its flow.
+    file.take((MAX_FLOW_BYTES+4096) as u64+1).read_to_end(&mut bytes).map_err(|_|invalid("cannot read society definition"))?;
+    if bytes.len()>MAX_FLOW_BYTES+4096{return Err(invalid("society definition exceeds bounded registry size"));}
     serde_json::from_slice(&bytes).map_err(|e|invalid(format!("invalid society JSON: {e}")))
 }
 fn validate_flow(program:&CompiledProgram,flow:&Flow)->KernelResult<()>{
@@ -249,8 +250,6 @@ fn validate_flow(program:&CompiledProgram,flow:&Flow)->KernelResult<()>{
             if !program.program.agents.contains_key(agent)||!agents.insert(agent.as_str())||!caps.contains(&Capability::Model){
                 return Err(invalid("invalid, duplicate or unapproved member agent declaration"));
             }
-        } else if caps.contains(&Capability::Model) {
-            return Err(invalid("model capability requires a member agent declaration"));
         }
     }
     let root=members.get(flow.supervisor.as_str()).ok_or_else(||invalid("missing supervisor"))?;
@@ -298,6 +297,9 @@ fn validate_flow(program:&CompiledProgram,flow:&Flow)->KernelResult<()>{
         for dep in &deps {
             let count=graph_fan_out.entry(dep).or_default();*count+=1;
             if *count>flow.max_fan_out{return Err(invalid("task fan-out exceeds limit"));}
+        }
+        if task.max_repairs>0 && capabilities(&members[task.member.as_str()].capabilities)?.iter().any(|cap| matches!(cap,Capability::FileWrite|Capability::MemoryWrite|Capability::Network|Capability::Shell|Capability::Microphone)){
+            return Err(error(ErrorClass::Approval,"repair-enabled members cannot hold mutating external capabilities"));
         }
         let function=program.program.functions.get(&task.entry).filter(|f|f.workflow).ok_or_else(||invalid("task entry must name a workflow"))?;
         if function.params.len()!=task.inputs.len()||!serializable_type(&function.returns){return Err(invalid("task input arity or nonserializable output"));}
@@ -578,6 +580,11 @@ impl SocietyStore{
             return Err(error(ErrorClass::Persistence,"artifact verification mismatch"));
         }
         let jobs=DurableStore::from_store(self.store.clone());
+        for receipt in &artifact.verification {
+            if !std::iter::once(&artifact.source).chain(&artifact.evidence).any(|link|link.task==receipt.task&&link.job_id==receipt.job_id&&link.value_digest==receipt.value_digest) {
+                return Err(error(ErrorClass::Persistence,"verification receipt does not bind artifact evidence"));
+            }
+        }
         for link in std::iter::once(&artifact.source).chain(&artifact.evidence){
             let linked:bool={let conn=self.store.lock()?;conn.query_row("SELECT EXISTS(SELECT 1 FROM society_attempts WHERE society_id=?1 AND task_key=?2 AND job_id=?3)",params![id.as_str(),link.task,link.job_id.as_str()],|r|r.get(0)).map_err(db)?};
             if !linked||checksum(&jobs.result(&link.job_id)?["value"])?!=link.value_digest{return Err(error(ErrorClass::Persistence,"artifact evidence no longer matches durable job"));}
@@ -644,12 +651,10 @@ impl SocietyRunner{
                     return Err(error(ErrorClass::Approval,"member model is not allowed or configured"));
                 }
             }
-            if caps.contains(&Capability::MemoryRead)||caps.contains(&Capability::MemoryWrite){
-                // Parent grants may authorize a narrower child. Only members
-                // actually executing a memory-capable task need a session.
-                if flow.tasks.iter().any(|t|t.member==member.id)&&!self.memory.contains_key(&member.id){
-                    return Err(error(ErrorClass::Approval,"executing memory-capable member requires its own grant"));
-                }
+            // A parent may delegate memory authority without its own grant.
+            // The child host registers memory handlers only for its bound session.
+            if self.memory.contains_key(&member.id) && !caps.contains(&Capability::MemoryRead) && !caps.contains(&Capability::MemoryWrite) {
+                return Err(error(ErrorClass::Approval,"memory binding lacks member memory permission"));
             }
         }
         for session in self.memory.values(){session.ensure_current()?;}
@@ -673,6 +678,8 @@ impl SocietyRunner{
             }
             let mut ready=flow.tasks.iter().filter(|t|!completed.contains_key(&t.id)&&t.depends_on.iter().all(|d|completed.get(d).is_some_and(|c|c.report.accepted))).collect::<Vec<_>>();
             ready.sort_by(|a,b|a.id.cmp(&b.id));
+            let mut admitted_members=BTreeSet::new();
+            ready.retain(|task|admitted_members.insert(task.member.as_str()));
             ready.truncate(flow.parallelism as usize);
             if ready.is_empty(){reason=Some("dependency_blocked".into());break;}
             let work=ready.iter().map(|task|{
@@ -714,8 +721,9 @@ impl SocietyRunner{
                 reason=Some("publication_authority_or_deadline_changed".into());
             }else{
                 let source=&completed[&flow.publication.source_task];
-                let mut evidence_tasks=flow.publication.evidence_tasks.iter().chain(std::iter::once(&flow.publication.supervisor_task)).cloned().collect::<BTreeSet<_>>();
-                evidence_tasks.extend(flow.publication.checks.iter().map(|gate|gate.task.clone()));
+                // All accepted contributing tasks, including every verifier
+                // target, are linked, not just the minimum requested evidence.
+                let mut evidence_tasks=completed.keys().cloned().collect::<BTreeSet<_>>();
                 evidence_tasks.remove(&flow.publication.source_task);
                 let evidence=evidence_tasks.iter().map(|task|completed[task].link()).collect::<KernelResult<Vec<_>>>()?;
                 let mut verification=publication_checks.clone();

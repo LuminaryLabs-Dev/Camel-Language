@@ -18,6 +18,10 @@ mod memory_cli {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/memory_cli.rs"));
 }
 
+mod society_cli {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/society_cli.rs"));
+}
+
 mod build_identity {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -62,6 +66,9 @@ struct Options {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     build_identity::handle_build_info(&args);
+    if args.first().is_some_and(|s| s == "society") {
+        return society_cli::command(&args[1..]);
+    }
     if args.first().is_some_and(|s| s == "memory") {
         return memory_cli::command(&args[1..]);
     }
@@ -850,6 +857,9 @@ fn help() {
   camel jobs <database> <list|inspect|events|effects|recover|cancel|result|reconcile> ...
   camel memory <database> <init|agents|agent-create|grant|remember|verify|recall|forget|...> ...
   camel run <file.camel> --memory-db <database> --approve memory-read [--approve memory-write]
+  camel society compile <source.camel> <flow.json> [new-registry.json]
+  camel society run <source.camel> <registry.json> <database> [--approve capability]...
+  camel society <list|inspect|events|report|artifact> <database> ...
   camel --gui [file.camel]
   camel --update [extracted-distribution-folder]
   camel library [list|search <query>|install <name>|update <name>|remove <name>] [--catalog <path-or-url>]

@@ -36,6 +36,14 @@ pub struct RunArtifacts {
     pub durable: Option<DurableRunOptions>,
     #[serde(default)]
     pub memory_database: Option<PathBuf>,
+    #[serde(default)]
+    pub society: Option<SocietyRunOptions>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SocietyRunOptions {
+    pub registry: PathBuf,
+    pub database: PathBuf,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -95,8 +103,15 @@ fn execute_inner(
     };
     let result = (|| {
         let program = CompiledProgram::load(path)?;
-        let args = program.parse_arguments(entry, raw)?;
-        if (artifacts.durable.is_some() || artifacts.memory_database.is_some())
+        let args = if artifacts.society.is_some() {
+            if !raw.is_empty() || artifacts.durable.is_some() {
+                return Err(Error::at(&site, "society registry owns its entries and durable jobs"));
+            }
+            vec![]
+        } else {
+            program.parse_arguments(entry, raw)?
+        };
+        if (artifacts.durable.is_some() || artifacts.memory_database.is_some() || artifacts.society.is_some())
             && (artifacts.checkpoint.is_some()
                 || artifacts.resume.is_some()
                 || artifacts.record_cassette.is_some()
@@ -160,6 +175,22 @@ fn execute_inner(
             cassette,
             ..Host::default()
         };
+        if let Some(society)=&artifacts.society {
+            use camel_audio_runtime::kernel::{
+                memory::{Credential,MemoryStore},
+                society::{Registry,SocietyRunner,SocietyStore},
+            };
+            let registry=Registry::read(&society.registry).map_err(|e|Error::at(&site,e.to_string()))?;
+            let store=SocietyStore::open(&society.database).map_err(|e|Error::at(&site,e.to_string()))?;
+            let mut runner=SocietyRunner::new(program,registry,host,store);
+            if let Some(database)=&artifacts.memory_database {
+                if !database.is_file(){return Err(Error::at(&site,"memory database must already be provisioned"));}
+                let session=MemoryStore::open(database).and_then(|store|store.bind(Credential::from_environment()?)).map_err(|e|Error::at(&site,e.to_string()))?;
+                runner.bind_memory(session).map_err(|e|Error::at(&site,e.to_string()))?;
+            }
+            let report=runner.run().map_err(|e|Error::at(&site,e.to_string()))?;
+            return serde_json::to_value(report).map_err(|e|Error::at(&site,e.to_string()));
+        }
         if let Some(database) = &artifacts.memory_database {
             use camel_audio_runtime::kernel::memory::{Credential, MemoryStore};
             if !database.is_file() {

@@ -34,6 +34,8 @@ jobs:
         run: cargo test --manifest-path runtime/Cargo.toml --locked --test durable_execution -- --nocapture
       - name: Verify R03 persistent agent memory and isolation
         run: cargo test --manifest-path runtime/Cargo.toml --locked --test persistent_memory -- --nocapture
+      - name: Verify R04 agent societies and evidence-gated delegation
+        run: cargo test --manifest-path runtime/Cargo.toml --locked --test agent_societies -- --nocapture
       - name: Verify source library lock reproducibility
         shell: pwsh
         run: |
