@@ -163,11 +163,13 @@ impl ProjectStore {
     }
 
     pub fn inspect(&self, id: &ProjectId) -> KernelResult<Project> {
-        read_project(&self.store.lock()?, id)
+        let conn = self.store.lock()?;
+        read_project(&conn, id)
     }
 
     pub fn pass(&self, project: &ProjectId, pass: &ProjectPassId) -> KernelResult<ProjectPass> {
-        read_pass(&self.store.lock()?, project, pass)
+        let conn = self.store.lock()?;
+        read_pass(&conn, project, pass)
     }
 
     /// Pause stops new claims, not the active worker. Retirement is terminal and
@@ -182,7 +184,10 @@ impl ProjectStore {
             if project.state == ProjectState::Retired
                 || (state == ProjectState::Retired && open_pass(tx, id)?.is_some())
             {
-                return Err(error(ErrorClass::InvalidTransition, "cannot change project state"));
+                return Err(error(
+                    ErrorClass::InvalidTransition,
+                    "cannot change project state",
+                ));
             }
             tx.execute(
                 "UPDATE projects SET state=?2 WHERE id=?1",
@@ -229,8 +234,12 @@ impl ProjectStore {
                     |row| row.get(0),
                 )
                 .map_err(db)?;
-            if pending >= MAX_PENDING_EVENTS || pending >= project.max_passes - project.passes_started {
-                return Err(error(ErrorClass::Budget, "project event queue is full or budget exhausted"));
+            if pending >= MAX_PENDING_EVENTS || pending >= project.max_passes - project.passes_started
+            {
+                return Err(error(
+                    ErrorClass::Budget,
+                    "project event queue is full or budget exhausted",
+                ));
             }
             tx.execute(
                 "INSERT INTO project_events VALUES(?1,?2,?3)",
@@ -289,17 +298,15 @@ impl ProjectStore {
         confirmed_stopped_and_reconciled: bool,
     ) -> KernelResult<ProjectPass> {
         if !confirmed_stopped_and_reconciled {
-            return Err(error(ErrorClass::Approval, "operator reconciliation required"));
+            return Err(error(
+                ErrorClass::Approval,
+                "operator reconciliation required",
+            ));
         }
         self.store.write(|tx| abandon_in(tx, id, pass, now_ms()))
     }
 
-    pub fn passes(
-        &self,
-        id: &ProjectId,
-        after: u32,
-        limit: u32,
-    ) -> KernelResult<Vec<ProjectPass>> {
+    pub fn passes(&self, id: &ProjectId, after: u32, limit: u32) -> KernelResult<Vec<ProjectPass>> {
         if !(1..=1000).contains(&limit) {
             return Err(error(ErrorClass::InvalidInput, "page size must be 1..1000"));
         }
@@ -334,10 +341,17 @@ fn deadline(now: u64, ms: u64) -> KernelResult<u64> {
 
 fn require_enabled(conn: &Connection) -> KernelResult<()> {
     let enabled: bool = conn
-        .query_row("SELECT dispatch_enabled FROM project_meta WHERE id=1", [], |row| row.get(0))
+        .query_row(
+            "SELECT dispatch_enabled FROM project_meta WHERE id=1",
+            [],
+            |row| row.get(0),
+        )
         .map_err(db)?;
     if !enabled {
-        return Err(error(ErrorClass::Approval, "project dispatch disabled on snapshot"));
+        return Err(error(
+            ErrorClass::Approval,
+            "project dispatch disabled on snapshot",
+        ));
     }
     Ok(())
 }
@@ -375,11 +389,7 @@ fn read_project(conn: &Connection, id: &ProjectId) -> KernelResult<Project> {
     })
 }
 
-fn read_pass(
-    conn: &Connection,
-    id: &ProjectId,
-    pass: &ProjectPassId,
-) -> KernelResult<ProjectPass> {
+fn read_pass(conn: &Connection, id: &ProjectId, pass: &ProjectPassId) -> KernelResult<ProjectPass> {
     let (ordinal, key, due, state, started_ms, lease_until_ms, finished_ms) = conn
         .query_row(
             "SELECT ordinal,event_key,scheduled_for_ms,state,started_ms,lease_until_ms,finished_ms
@@ -426,7 +436,8 @@ fn open_pass(conn: &Connection, id: &ProjectId) -> KernelResult<Option<ProjectPa
         )
         .optional()
         .map_err(db)?;
-    pass.map(|value| read_pass(conn, id, &value.parse()?)).transpose()
+    pass.map(|value| read_pass(conn, id, &value.parse()?))
+        .transpose()
 }
 
 fn live_pass(
@@ -436,7 +447,8 @@ fn live_pass(
     now: u64,
 ) -> KernelResult<ProjectPass> {
     let record = read_pass(conn, id, pass)?;
-    if record.state != PassState::Running || now < record.started_ms || now >= record.lease_until_ms {
+    if record.state != PassState::Running || now < record.started_ms || now >= record.lease_until_ms
+    {
         return Err(error(ErrorClass::Conflict, "project lease lost"));
     }
     Ok(record)
@@ -523,7 +535,15 @@ fn claim_in(
     conn.execute(
         "INSERT INTO project_passes(id,project_id,ordinal,event_key,scheduled_for_ms,state,
             started_ms,lease_until_ms) VALUES(?1,?2,?3,?4,?5,'running',?6,?7)",
-        params![pass.as_str(), id.as_str(), ordinal, key, due, now, deadline(now, lease_ms)?],
+        params![
+            pass.as_str(),
+            id.as_str(),
+            ordinal,
+            key,
+            due,
+            now,
+            deadline(now, lease_ms)?
+        ],
     )
     .map_err(db)?;
     conn.execute(
@@ -564,21 +584,36 @@ mod tests {
         };
         let expired = start + 1000;
         assert!(matches!(
-            store.write(|tx| claim_in(tx, &project.id, 1000, expired)).unwrap(),
+            store
+                .write(|tx| claim_in(tx, &project.id, 1000, expired))
+                .unwrap(),
             Claim::RecoveryRequired { .. }
         ));
-        assert!(store.write(|tx| live_pass(tx, &project.id, &pass.id, expired)).is_err());
-        assert!(projects.abandon_expired(&project.id, &pass.id, false).is_err());
-        assert!(store.write(|tx| abandon_in(tx, &project.id, &pass.id, start)).is_err());
+        assert!(store
+            .write(|tx| live_pass(tx, &project.id, &pass.id, expired))
+            .is_err());
+        assert!(projects
+            .abandon_expired(&project.id, &pass.id, false)
+            .is_err());
+        assert!(store
+            .write(|tx| abandon_in(tx, &project.id, &pass.id, start))
+            .is_err());
         assert_eq!(
-            store.write(|tx| abandon_in(tx, &project.id, &pass.id, expired)).unwrap().state,
+            store
+                .write(|tx| abandon_in(tx, &project.id, &pass.id, expired))
+                .unwrap()
+                .state,
             PassState::Abandoned
         );
         assert!(matches!(
-            store.write(|tx| claim_in(tx, &project.id, 1000, expired)).unwrap(),
+            store
+                .write(|tx| claim_in(tx, &project.id, 1000, expired))
+                .unwrap(),
             Claim::Claimed { .. }
         ));
-        assert!(store.write(|tx| live_pass(tx, &project.id, &pass.id, expired)).is_err());
+        assert!(store
+            .write(|tx| live_pass(tx, &project.id, &pass.id, expired))
+            .is_err());
         assert_eq!(projects.inspect(&project.id).unwrap().passes_started, 2);
     }
 }

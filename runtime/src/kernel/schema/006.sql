@@ -3,7 +3,13 @@ CREATE TABLE project_meta (
     id INTEGER PRIMARY KEY CHECK(id=1),
     dispatch_enabled INTEGER NOT NULL CHECK(dispatch_enabled IN (0,1))
 );
-INSERT INTO project_meta VALUES(1,1);
+-- Preserve the disabled dispatch state when an earlier kernel snapshot is migrated.
+INSERT INTO project_meta
+SELECT 1, CASE WHEN
+    (SELECT execution_enabled FROM durable_meta WHERE id=1)=1
+    AND (SELECT access_enabled FROM memory_meta WHERE id=1)=1
+    AND (SELECT dispatch_enabled FROM society_meta WHERE id=1)=1
+    THEN 1 ELSE 0 END;
 CREATE TABLE projects (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 128),
