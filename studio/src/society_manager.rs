@@ -42,7 +42,10 @@ pub fn companion_source(flow: &Path) -> Option<PathBuf> {
     if !is_flow(flow) {
         return None;
     }
-    Some(flow.with_file_name(format!("{}.camel", &name[..name.len() - ".flow.json".len()])))
+    Some(flow.with_file_name(format!(
+        "{}.camel",
+        &name[..name.len() - ".flow.json".len()]
+    )))
 }
 
 pub fn parse_flow(text: &str) -> Result<Flow, String> {
@@ -68,7 +71,11 @@ pub fn matches_lesson(declarations: &[Declaration]) -> bool {
         "VerifyRelease",
     ]
     .iter()
-    .all(|name| declarations.iter().any(|d| d.kind == "workflow" && d.name == *name))
+    .all(|name| {
+        declarations
+            .iter()
+            .any(|d| d.kind == "workflow" && d.name == *name)
+    })
 }
 
 fn budget() -> Budget {
@@ -127,7 +134,8 @@ fn write_new_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), Str
     serde_json::to_writer_pretty(&mut file, value).map_err(|e| e.to_string())?;
     file.write_all(b"\n").map_err(|e| e.to_string())?;
     file.as_file().sync_all().map_err(|e| e.to_string())?;
-    file.persist_noclobber(path).map_err(|e| e.error.to_string())?;
+    file.persist_noclobber(path)
+        .map_err(|e| e.error.to_string())?;
     Ok(())
 }
 
@@ -157,7 +165,10 @@ impl CompileReceipt {
 fn check_saved(path: &Path, expected: &str) -> Result<(), String> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if bytes != expected.as_bytes() {
-        return Err(format!("{} changed on disk. Save/reopen and compile again.", path.display()));
+        return Err(format!(
+            "{} changed on disk. Save/reopen and compile again.",
+            path.display()
+        ));
     }
     Ok(())
 }
@@ -245,10 +256,7 @@ struct History {
     report: Option<Report>,
 }
 
-fn inspect_history(
-    database: &Path,
-    selected: Option<SocietyId>,
-) -> Result<History, String> {
+fn inspect_history(database: &Path, selected: Option<SocietyId>) -> Result<History, String> {
     if !database.is_file() {
         return Ok(History::default());
     }
@@ -312,7 +320,11 @@ impl SocietyManager {
         if let Some(path) = active {
             if is_flow(path) {
                 self.set_flow(path.to_path_buf());
-            } else if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("camel")) {
+            } else if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("camel"))
+            {
                 self.set_source(path.to_path_buf());
             }
         }
@@ -327,7 +339,10 @@ impl SocietyManager {
             .parent()
             .unwrap_or(Path::new("."))
             .join(".camel")
-            .join(format!("{}.society.sqlite", path.file_stem().unwrap_or_default().to_string_lossy()))
+            .join(format!(
+                "{}.society.sqlite",
+                path.file_stem().unwrap_or_default().to_string_lossy()
+            ))
             .to_string_lossy()
             .into_owned();
         self.source = Some(path);
@@ -338,7 +353,8 @@ impl SocietyManager {
         if self.flow.as_ref() == Some(&path) {
             return;
         }
-        if let Some(source) = companion_source(&path).and_then(|source| source.canonicalize().ok()) {
+        if let Some(source) = companion_source(&path).and_then(|source| source.canonicalize().ok())
+        {
             self.set_source(source);
         }
         self.flow = Some(path);
@@ -401,10 +417,12 @@ impl SocietyManager {
         self.receipt = None;
         self.message = Some("Validating source, typed handoffs, budgets and graph…".into());
         let (tx, rx) = mpsc::channel();
-        match thread::Builder::new().name("studio-society-compile".into()).spawn(move || {
-            let result = compile_saved(source, flow, database, source_text, flow_text);
-            let _ = tx.send(WorkResult::Compiled(result, launch));
-        }) {
+        match thread::Builder::new()
+            .name("studio-society-compile".into())
+            .spawn(move || {
+                let result = compile_saved(source, flow, database, source_text, flow_text);
+                let _ = tx.send(WorkResult::Compiled(result, launch));
+            }) {
             Ok(_) => self.work = Some(rx),
             Err(error) => self.message = Some(error.to_string()),
         }
@@ -431,7 +449,10 @@ impl SocietyManager {
                 self.work = None;
                 match result {
                     Ok(receipt) => {
-                        self.message = Some(format!("Compiled and sealed registry: {}", receipt.registry.display()));
+                        self.message = Some(format!(
+                            "Compiled and sealed registry: {}",
+                            receipt.registry.display()
+                        ));
                         if launch {
                             self.launch = Some(receipt.clone());
                         }
@@ -460,7 +481,9 @@ impl SocietyManager {
             match receiver.try_recv() {
                 Ok(reply) => {
                     self.history_receiver = None;
-                    if self.history_path.as_ref() == Some(&reply.database) && self.selected == reply.selected {
+                    if self.history_path.as_ref() == Some(&reply.database)
+                        && self.selected == reply.selected
+                    {
                         match reply.result {
                             Ok(history) => {
                                 self.history = history;
@@ -497,17 +520,25 @@ impl SocietyManager {
             self.history_error = None;
         }
         if self.history_receiver.is_some()
-            || self.refresh_at.is_some_and(|time| time.elapsed() < Duration::from_secs(1))
+            || self
+                .refresh_at
+                .is_some_and(|time| time.elapsed() < Duration::from_secs(1))
         {
             return;
         }
         self.refresh_at = Some(Instant::now());
         let selected = self.selected.clone();
         let (tx, rx) = mpsc::channel();
-        match thread::Builder::new().name("studio-society-history".into()).spawn(move || {
-            let result = inspect_history(&database, selected.clone());
-            let _ = tx.send(HistoryReply { database, selected, result });
-        }) {
+        match thread::Builder::new()
+            .name("studio-society-history".into())
+            .spawn(move || {
+                let result = inspect_history(&database, selected.clone());
+                let _ = tx.send(HistoryReply {
+                    database,
+                    selected,
+                    result,
+                });
+            }) {
             Ok(_) => self.history_receiver = Some(rx),
             Err(error) => self.history_error = Some(error.to_string()),
         }
@@ -524,19 +555,23 @@ impl SocietyManager {
             return;
         };
         if self.history_path.as_ref() != Some(&database) {
-            self.message = Some("Refresh history for the selected database before exporting.".into());
+            self.message =
+                Some("Refresh history for the selected database before exporting.".into());
             return;
         }
         let (tx, rx) = mpsc::channel();
-        match thread::Builder::new().name("studio-society-export".into()).spawn(move || {
-            let result = (|| {
-                let store = SocietyStore::open_inspection(&database).map_err(|e| e.to_string())?;
-                let artifact = store.artifact(&id).map_err(|e| e.to_string())?;
-                write_new_json(&destination, &artifact)?;
-                Ok(destination)
-            })();
-            let _ = tx.send(WorkResult::Exported(result));
-        }) {
+        match thread::Builder::new()
+            .name("studio-society-export".into())
+            .spawn(move || {
+                let result = (|| {
+                    let store =
+                        SocietyStore::open_inspection(&database).map_err(|e| e.to_string())?;
+                    let artifact = store.artifact(&id).map_err(|e| e.to_string())?;
+                    write_new_json(&destination, &artifact)?;
+                    Ok(destination)
+                })();
+                let _ = tx.send(WorkResult::Exported(result));
+            }) {
             Ok(_) => {
                 self.work = Some(rx);
                 self.message = Some("Rechecking artifact receipts and durable evidence…".into());
@@ -726,9 +761,16 @@ impl SocietyManager {
             let mut close = false;
             ui.strong("Edit typed JSON section");
             ui.weak("Apply the section to the flow before compiling. Other file edits invalidate this draft.");
-            ui.add(egui::TextEdit::multiline(&mut draft.text).code_editor().desired_rows(10).desired_width(f32::INFINITY));
+            ui.add(
+                egui::TextEdit::multiline(&mut draft.text)
+                    .code_editor()
+                    .desired_rows(10)
+                    .desired_width(f32::INFINITY),
+            );
             if doc.text != draft.base {
-                ui.label("The flow changed outside this section editor. Discard and reopen the section.");
+                ui.label(
+                    "The flow changed outside this section editor. Discard and reopen the section.",
+                );
             } else if ui.button("Apply section").clicked() {
                 match apply_section(&mut flow, draft.target, &draft.text) {
                     Ok(()) => {
@@ -756,15 +798,29 @@ impl SocietyManager {
         ui.horizontal_wrapped(|ui| {
             ui.label("Set one model for all assigned agents");
             egui::ComboBox::from_id_salt("society-bulk-model")
-                .selected_text(if self.bulk_model.is_empty() { "Choose model" } else { self.bulk_model.as_str() })
+                .selected_text(if self.bulk_model.is_empty() {
+                    "Choose model"
+                } else {
+                    self.bulk_model.as_str()
+                })
                 .show_ui(ui, |ui| {
                     for model in models {
                         ui.selectable_value(&mut self.bulk_model, model.clone(), model);
                     }
                 });
             ui.add(egui::TextEdit::singleline(&mut self.bulk_model).hint_text("Exact model ID"));
-            if ui.add_enabled(!self.bulk_model.trim().is_empty(), egui::Button::new("Apply to all")).clicked() {
-                for agent in flow.members.iter().filter_map(|member| member.agent.as_ref()) {
+            if ui
+                .add_enabled(
+                    !self.bulk_model.trim().is_empty(),
+                    egui::Button::new("Apply to all"),
+                )
+                .clicked()
+            {
+                for agent in flow
+                    .members
+                    .iter()
+                    .filter_map(|member| member.agent.as_ref())
+                {
                     agent_models.insert(agent.clone(), self.bulk_model.trim().to_owned());
                 }
             }
@@ -792,7 +848,9 @@ impl SocietyManager {
         egui::CollapsingHeader::new("Members, agent assignments and authority")
             .id_salt("society-members")
             .default_open(true)
-            .show(ui, |ui| members_ui(ui, &mut flow, declarations, agent_models, models));
+            .show(ui, |ui| {
+                members_ui(ui, &mut flow, declarations, agent_models, models)
+            });
         egui::CollapsingHeader::new("Tasks, handoffs, budgets and repair")
             .id_salt("society-tasks")
             .default_open(true)
@@ -803,10 +861,22 @@ impl SocietyManager {
             .id_salt("society-publication")
             .default_open(true)
             .show(ui, |ui| {
-                ui.label(format!("Source: {} · Supervisor: {}", flow.publication.source_task, flow.publication.supervisor_task));
-                ui.label(format!("{} evidence tasks · {} required checks", flow.publication.evidence_tasks.len(), flow.publication.checks.len()));
+                ui.label(format!(
+                    "Source: {} · Supervisor: {}",
+                    flow.publication.source_task, flow.publication.supervisor_task
+                ));
+                ui.label(format!(
+                    "{} evidence tasks · {} required checks",
+                    flow.publication.evidence_tasks.len(),
+                    flow.publication.checks.len()
+                ));
                 for gate in &flow.publication.checks {
-                    ui.label(format!("{} / {}: {}", gate.task, gate.check.id, pretty(&gate.check.predicate)));
+                    ui.label(format!(
+                        "{} / {}: {}",
+                        gate.task,
+                        gate.check.id,
+                        pretty(&gate.check.predicate)
+                    ));
                 }
                 if ui.button("Edit publication contract").clicked() {
                     section = Some(Section::Publication);
@@ -823,7 +893,11 @@ impl SocietyManager {
                 Section::Publication => Some(pretty(&flow.publication)),
             };
             if let Some(text) = text {
-                self.section = Some(SectionDraft { target, base: doc.text.clone(), text });
+                self.section = Some(SectionDraft {
+                    target,
+                    base: doc.text.clone(),
+                    text,
+                });
             }
         }
     }
@@ -847,11 +921,20 @@ impl SocietyManager {
         }
         let mut selected = self.selected.clone();
         egui::ComboBox::from_id_salt("society-history-id")
-            .selected_text(selected.as_ref().map(ToString::to_string).unwrap_or_else(|| "Follow newest".into()))
+            .selected_text(
+                selected
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .unwrap_or_else(|| "Follow newest".into()),
+            )
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut selected, None, "Follow newest");
                 for run in &self.history.summaries {
-                    ui.selectable_value(&mut selected, Some(run.id.clone()), format!("{} · {:?}", run.id, run.status));
+                    ui.selectable_value(
+                        &mut selected,
+                        Some(run.id.clone()),
+                        format!("{} · {:?}", run.id, run.status),
+                    );
                 }
             });
         if selected != self.selected {
@@ -877,9 +960,16 @@ impl SocietyManager {
         let mut task_states = BTreeMap::new();
         for event in &self.history.events {
             match &event.data {
-                JournalAction::Dispatch { task, .. } => { task_states.insert(task.as_str(), "running"); }
-                JournalAction::Verify { task, passed, .. } => { task_states.insert(task.as_str(), if *passed { "accepted" } else { "rejected" }); }
-                JournalAction::Repair { task, .. } => { task_states.insert(task.as_str(), "repair queued"); }
+                JournalAction::Dispatch { task, .. } => {
+                    task_states.insert(task.as_str(), "running");
+                }
+                JournalAction::Verify { task, passed, .. } => {
+                    task_states
+                        .insert(task.as_str(), if *passed { "accepted" } else { "rejected" });
+                }
+                JournalAction::Repair { task, .. } => {
+                    task_states.insert(task.as_str(), "repair queued");
+                }
                 _ => {}
             }
         }
@@ -894,11 +984,18 @@ impl SocietyManager {
             .id_salt("society-event-list")
             .default_open(true)
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().id_salt("society-event-scroll").max_height(240.0).show(ui, |ui| {
-                    for event in &self.history.events {
-                        ui.label(format!("#{} · {}", event.sequence, event_label(&event.data)));
-                    }
-                });
+                egui::ScrollArea::vertical()
+                    .id_salt("society-event-scroll")
+                    .max_height(240.0)
+                    .show(ui, |ui| {
+                        for event in &self.history.events {
+                            ui.label(format!(
+                                "#{} · {}",
+                                event.sequence,
+                                event_label(&event.data)
+                            ));
+                        }
+                    });
             });
         if let Some(report) = &self.history.report {
             ui.strong(format!("Terminal report: {:?}", report.status));
@@ -906,22 +1003,38 @@ impl SocietyManager {
                 ui.label(reason);
             }
             for task in &report.tasks {
-                egui::CollapsingHeader::new(format!("{} · {}", task.task, if task.accepted { "accepted" } else { "blocked" }))
-                    .id_salt(("task-report", &task.task))
-                    .show(ui, |ui| {
-                        for attempt in &task.attempts {
-                            ui.label(format!("Attempt {} · {:?} · {}", attempt.ordinal, attempt.status, attempt.job_id));
-                            for check in &attempt.verification {
-                                ui.label(format!("{}: {}", check.check, if check.passed { "PASS" } else { "FAIL" }));
-                            }
-                            if let Some(class) = &attempt.failure_class {
-                                ui.label(format!("Failure: {class:?}"));
-                            }
+                egui::CollapsingHeader::new(format!(
+                    "{} · {}",
+                    task.task,
+                    if task.accepted { "accepted" } else { "blocked" }
+                ))
+                .id_salt(("task-report", &task.task))
+                .show(ui, |ui| {
+                    for attempt in &task.attempts {
+                        ui.label(format!(
+                            "Attempt {} · {:?} · {}",
+                            attempt.ordinal, attempt.status, attempt.job_id
+                        ));
+                        for check in &attempt.verification {
+                            ui.label(format!(
+                                "{}: {}",
+                                check.check,
+                                if check.passed { "PASS" } else { "FAIL" }
+                            ));
                         }
-                    });
+                        if let Some(class) = &attempt.failure_class {
+                            ui.label(format!("Failure: {class:?}"));
+                        }
+                    }
+                });
             }
             for check in &report.publication_checks {
-                ui.label(format!("Publication {} / {}: {}", check.task, check.check, if check.passed { "PASS" } else { "FAIL" }));
+                ui.label(format!(
+                    "Publication {} / {}: {}",
+                    check.task,
+                    check.check,
+                    if check.passed { "PASS" } else { "FAIL" }
+                ));
             }
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Copy report JSON").clicked() {
@@ -929,7 +1042,13 @@ impl SocietyManager {
                 }
             });
             let accepted = report.status == SocietyStatus::Accepted;
-            if ui.add_enabled(accepted && !self.busy(), egui::Button::new("Export verified artifact…")).clicked() {
+            if ui
+                .add_enabled(
+                    accepted && !self.busy(),
+                    egui::Button::new("Export verified artifact…"),
+                )
+                .clicked()
+            {
                 if let Some(path) = rfd::FileDialog::new()
                     .set_directory(root)
                     .set_file_name("verified-artifact.json")
@@ -944,7 +1063,8 @@ impl SocietyManager {
 }
 
 fn path_label(path: Option<&Path>) -> String {
-    path.map(|p| p.display().to_string()).unwrap_or_else(|| "Not selected".into())
+    path.map(|p| p.display().to_string())
+        .unwrap_or_else(|| "Not selected".into())
 }
 
 fn apply_section(flow: &mut Flow, section: Section, text: &str) -> Result<(), String> {
@@ -954,11 +1074,17 @@ fn apply_section(flow: &mut Flow, section: Section, text: &str) -> Result<(), St
     match section {
         Section::Inputs(index) => {
             let value: Vec<Input> = serde_json::from_str(text).map_err(|e| e.to_string())?;
-            flow.tasks.get_mut(index).ok_or("Task no longer exists")?.inputs = value;
+            flow.tasks
+                .get_mut(index)
+                .ok_or("Task no longer exists")?
+                .inputs = value;
         }
         Section::Checks(index) => {
             let value: Vec<Check> = serde_json::from_str(text).map_err(|e| e.to_string())?;
-            flow.tasks.get_mut(index).ok_or("Task no longer exists")?.checks = value;
+            flow.tasks
+                .get_mut(index)
+                .ok_or("Task no longer exists")?
+                .checks = value;
         }
         Section::Publication => {
             flow.publication = serde_json::from_str(text).map_err(|e| e.to_string())?;
@@ -970,9 +1096,26 @@ fn apply_section(flow: &mut Flow, section: Section, text: &str) -> Result<(), St
 fn event_label(action: &JournalAction) -> String {
     match action {
         JournalAction::Start { registry_id } => format!("Started registry {registry_id}"),
-        JournalAction::Dispatch { task, member, ordinal, .. } => format!("Dispatch {task} → {member} (attempt {ordinal})"),
-        JournalAction::Verify { task, ordinal, passed, .. } => format!("Verify {task} #{ordinal}: {}", if *passed { "PASS" } else { "FAIL" }),
-        JournalAction::Repair { task, ordinal, failed } => format!("Repair {task} #{ordinal}: {}", failed.join(", ")),
+        JournalAction::Dispatch {
+            task,
+            member,
+            ordinal,
+            ..
+        } => format!("Dispatch {task} → {member} (attempt {ordinal})"),
+        JournalAction::Verify {
+            task,
+            ordinal,
+            passed,
+            ..
+        } => format!(
+            "Verify {task} #{ordinal}: {}",
+            if *passed { "PASS" } else { "FAIL" }
+        ),
+        JournalAction::Repair {
+            task,
+            ordinal,
+            failed,
+        } => format!("Repair {task} #{ordinal}: {}", failed.join(", ")),
         JournalAction::Finalize { .. } => "Finalized verified artifact".into(),
         JournalAction::Block { reason } => format!("Blocked: {reason}"),
     }
@@ -1010,7 +1153,14 @@ fn members_ui(
                     egui::ComboBox::from_id_salt(("member-role", index))
                         .selected_text(format!("{:?}", member.role))
                         .show_ui(ui, |ui| {
-                            for role in [Role::Supervisor, Role::Researcher, Role::Planner, Role::Builder, Role::Reviewer, Role::Worker] {
+                            for role in [
+                                Role::Supervisor,
+                                Role::Researcher,
+                                Role::Planner,
+                                Role::Builder,
+                                Role::Reviewer,
+                                Role::Worker,
+                            ] {
                                 ui.selectable_value(&mut member.role, role, format!("{role:?}"));
                             }
                         });
@@ -1030,14 +1180,22 @@ fn members_ui(
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut member.agent, None, "Deterministic member");
                         for agent in declarations.iter().filter(|d| d.kind == "agent") {
-                            ui.selectable_value(&mut member.agent, Some(agent.name.clone()), &agent.name);
+                            ui.selectable_value(
+                                &mut member.agent,
+                                Some(agent.name.clone()),
+                                &agent.name,
+                            );
                         }
                     });
                 if let Some(agent) = &member.agent {
                     let selected = agent_models.entry(agent.clone()).or_default();
                     ui.label("Model override (same as workflow inspector)");
                     egui::ComboBox::from_id_salt(("member-model", index))
-                        .selected_text(if selected.is_empty() { "Use source model" } else { selected.as_str() })
+                        .selected_text(if selected.is_empty() {
+                            "Use source model"
+                        } else {
+                            selected.as_str()
+                        })
                         .show_ui(ui, |ui| {
                             ui.selectable_value(selected, String::new(), "Use source model");
                             for model in models {
@@ -1048,7 +1206,16 @@ fn members_ui(
                 }
                 ui.label("Delegated capabilities (still require run approval)");
                 ui.horizontal_wrapped(|ui| {
-                    for capability in ["model", "file-read", "file-write", "network", "shell", "microphone", "memory-read", "memory-write"] {
+                    for capability in [
+                        "model",
+                        "file-read",
+                        "file-write",
+                        "network",
+                        "shell",
+                        "microphone",
+                        "memory-read",
+                        "memory-write",
+                    ] {
                         let mut granted = member.capabilities.iter().any(|cap| cap == capability);
                         if ui.checkbox(&mut granted, capability).changed() {
                             if granted {
@@ -1069,7 +1236,10 @@ fn members_ui(
     if let Some(index) = remove {
         flow.members.remove(index);
     }
-    if ui.add_enabled(flow.members.len() < 32, egui::Button::new("Add member")).clicked() {
+    if ui
+        .add_enabled(flow.members.len() < 32, egui::Button::new("Add member"))
+        .clicked()
+    {
         let id = unique_id("member", &ids);
         flow.members.push(Member {
             id,
@@ -1084,7 +1254,12 @@ fn members_ui(
         let mut reserved = [0u64; 4];
         for task in &flow.tasks {
             let count = u64::from(task.max_repairs) + 1;
-            for (sum, value) in reserved.iter_mut().zip([task.budget.steps, task.budget.tasks, task.budget.tool_calls, task.budget.tokens]) {
+            for (sum, value) in reserved.iter_mut().zip([
+                task.budget.steps,
+                task.budget.tasks,
+                task.budget.tool_calls,
+                task.budget.tokens,
+            ]) {
                 *sum += u64::from(value) * count;
             }
         }
@@ -1112,19 +1287,35 @@ fn tasks_ui(ui: &mut egui::Ui, flow: &mut Flow, declarations: &[Declaration]) ->
                         .selected_text(&task.member)
                         .show_ui(ui, |ui| {
                             for member in &flow.members {
-                                ui.selectable_value(&mut task.member, member.id.clone(), &member.id);
+                                ui.selectable_value(
+                                    &mut task.member,
+                                    member.id.clone(),
+                                    &member.id,
+                                );
                             }
                         });
                     egui::ComboBox::from_id_salt(("task-entry", index))
                         .selected_text(&task.entry)
                         .show_ui(ui, |ui| {
-                            for declaration in declarations.iter().filter(|d| d.kind == "workflow") {
-                                ui.selectable_value(&mut task.entry, declaration.name.clone(), &declaration.name);
+                            for declaration in declarations.iter().filter(|d| d.kind == "workflow")
+                            {
+                                ui.selectable_value(
+                                    &mut task.entry,
+                                    declaration.name.clone(),
+                                    &declaration.name,
+                                );
                             }
                         });
                 });
-                if let Some(declaration) = declarations.iter().find(|d| d.kind == "workflow" && d.name == task.entry) {
-                    let params = declaration.parameters.iter().map(|p| format!("{} {}", p.ty, p.name)).collect::<Vec<_>>();
+                if let Some(declaration) = declarations
+                    .iter()
+                    .find(|d| d.kind == "workflow" && d.name == task.entry)
+                {
+                    let params = declaration
+                        .parameters
+                        .iter()
+                        .map(|p| format!("{} {}", p.ty, p.name))
+                        .collect::<Vec<_>>();
                     ui.weak(format!("Expected inputs: ({})", params.join(", ")));
                 }
                 ui.label("Dependencies");
@@ -1144,10 +1335,16 @@ fn tasks_ui(ui: &mut egui::Ui, flow: &mut Flow, declarations: &[Declaration]) ->
                     }
                 });
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button(format!("Edit {} inputs", task.inputs.len())).clicked() {
+                    if ui
+                        .button(format!("Edit {} inputs", task.inputs.len()))
+                        .clicked()
+                    {
                         section = Some(Section::Inputs(index));
                     }
-                    if ui.button(format!("Edit {} checks", task.checks.len())).clicked() {
+                    if ui
+                        .button(format!("Edit {} checks", task.checks.len()))
+                        .clicked()
+                    {
                         section = Some(Section::Checks(index));
                     }
                 });
@@ -1172,8 +1369,14 @@ fn tasks_ui(ui: &mut egui::Ui, flow: &mut Flow, declarations: &[Declaration]) ->
                         egui::ComboBox::from_id_salt(("task-repair", index))
                             .selected_text(repair.as_str())
                             .show_ui(ui, |ui| {
-                                for declaration in declarations.iter().filter(|d| d.kind == "workflow") {
-                                    ui.selectable_value(repair, declaration.name.clone(), &declaration.name);
+                                for declaration in
+                                    declarations.iter().filter(|d| d.kind == "workflow")
+                                {
+                                    ui.selectable_value(
+                                        repair,
+                                        declaration.name.clone(),
+                                        &declaration.name,
+                                    );
                                 }
                             });
                     }
@@ -1187,7 +1390,10 @@ fn tasks_ui(ui: &mut egui::Ui, flow: &mut Flow, declarations: &[Declaration]) ->
         flow.tasks.remove(index);
         section = None;
     }
-    if ui.add_enabled(flow.tasks.len() < 32, egui::Button::new("Add task")).clicked() {
+    if ui
+        .add_enabled(flow.tasks.len() < 32, egui::Button::new("Add task"))
+        .clicked()
+    {
         flow.tasks.push(Task {
             id: unique_id("task", &ids),
             member: flow.supervisor.clone(),
@@ -1216,13 +1422,25 @@ fn layers(flow: &Flow) -> Result<Vec<Vec<&Task>>, String> {
         return Err("More than 32 tasks.".into());
     }
     let ids: BTreeSet<_> = flow.tasks.iter().map(|t| t.id.as_str()).collect();
-    if ids.len() != flow.tasks.len() || flow.tasks.iter().any(|task| task.depends_on.iter().any(|id| !ids.contains(id.as_str()))) {
+    if ids.len() != flow.tasks.len()
+        || flow
+            .tasks
+            .iter()
+            .any(|task| task.depends_on.iter().any(|id| !ids.contains(id.as_str())))
+    {
         return Err("Duplicate task or unknown dependency.".into());
     }
     let mut done = BTreeSet::new();
     let mut result = Vec::new();
     while done.len() < flow.tasks.len() {
-        let mut ready: Vec<_> = flow.tasks.iter().filter(|t| !done.contains(t.id.as_str()) && t.depends_on.iter().all(|id| done.contains(id.as_str()))).collect();
+        let mut ready: Vec<_> = flow
+            .tasks
+            .iter()
+            .filter(|t| {
+                !done.contains(t.id.as_str())
+                    && t.depends_on.iter().all(|id| done.contains(id.as_str()))
+            })
+            .collect();
         if ready.is_empty() {
             return Err("Dependency cycle.".into());
         }
@@ -1248,39 +1466,62 @@ fn graph(ui: &mut egui::Ui, flow: &Flow) {
     }
     ui.weak("Dependency layers; actual execution also respects parallelism, one task per member and verification.");
     let minimum_width = ui.available_width();
-    let minimum_width = if minimum_width.is_finite() { minimum_width.max(0.0) } else { 0.0 };
-    egui::ScrollArea::both().id_salt("society-graph").max_height(280.0).show(ui, |ui| {
-        let width = (layers.iter().map(Vec::len).max().unwrap_or(1) as f32 * 155.0 + 12.0).max(minimum_width);
-        let height = layers.len() as f32 * 78.0 + 8.0;
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
-        let mut nodes = BTreeMap::new();
-        for (row, layer) in layers.iter().enumerate() {
-            let left = rect.center().x - (layer.len() as f32 * 155.0) / 2.0;
-            for (col, task) in layer.iter().enumerate() {
-                let pos = egui::pos2(left + col as f32 * 155.0 + 5.0, rect.top() + row as f32 * 78.0 + 4.0);
-                let node = egui::Rect::from_min_size(pos, egui::vec2(145.0, 48.0));
-                nodes.insert(task.id.as_str(), node);
+    let minimum_width = if minimum_width.is_finite() {
+        minimum_width.max(0.0)
+    } else {
+        0.0
+    };
+    egui::ScrollArea::both()
+        .id_salt("society-graph")
+        .max_height(280.0)
+        .show(ui, |ui| {
+            let width = (layers.iter().map(Vec::len).max().unwrap_or(1) as f32 * 155.0 + 12.0)
+                .max(minimum_width);
+            let height = layers.len() as f32 * 78.0 + 8.0;
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+            let mut nodes = BTreeMap::new();
+            for (row, layer) in layers.iter().enumerate() {
+                let left = rect.center().x - (layer.len() as f32 * 155.0) / 2.0;
+                for (col, task) in layer.iter().enumerate() {
+                    let pos = egui::pos2(
+                        left + col as f32 * 155.0 + 5.0,
+                        rect.top() + row as f32 * 78.0 + 4.0,
+                    );
+                    let node = egui::Rect::from_min_size(pos, egui::vec2(145.0, 48.0));
+                    nodes.insert(task.id.as_str(), node);
+                }
             }
-        }
-        let painter = ui.painter();
-        let line = egui::Stroke::new(1.0, ui.visuals().weak_text_color());
-        for task in &flow.tasks {
-            if let Some(node) = nodes.get(task.id.as_str()) {
-                for dep in &task.depends_on {
-                    if let Some(parent) = nodes.get(dep.as_str()) {
-                        painter.line_segment([parent.center_bottom(), node.center_top()], line);
+            let painter = ui.painter();
+            let line = egui::Stroke::new(1.0, ui.visuals().weak_text_color());
+            for task in &flow.tasks {
+                if let Some(node) = nodes.get(task.id.as_str()) {
+                    for dep in &task.depends_on {
+                        if let Some(parent) = nodes.get(dep.as_str()) {
+                            painter.line_segment([parent.center_bottom(), node.center_top()], line);
+                        }
                     }
                 }
             }
-        }
-        for task in &flow.tasks {
-            if let Some(node) = nodes.get(task.id.as_str()) {
-                painter.rect_filled(*node, 5.0, ui.visuals().widgets.inactive.bg_fill);
-                painter.text(node.center_top() + egui::vec2(0.0, 13.0), egui::Align2::CENTER_CENTER, short_label(&task.id), egui::FontId::proportional(13.0), ui.visuals().text_color());
-                painter.text(node.center_bottom() - egui::vec2(0.0, 13.0), egui::Align2::CENTER_CENTER, short_label(&task.member), egui::FontId::proportional(11.0), ui.visuals().weak_text_color());
+            for task in &flow.tasks {
+                if let Some(node) = nodes.get(task.id.as_str()) {
+                    painter.rect_filled(*node, 5.0, ui.visuals().widgets.inactive.bg_fill);
+                    painter.text(
+                        node.center_top() + egui::vec2(0.0, 13.0),
+                        egui::Align2::CENTER_CENTER,
+                        short_label(&task.id),
+                        egui::FontId::proportional(13.0),
+                        ui.visuals().text_color(),
+                    );
+                    painter.text(
+                        node.center_bottom() - egui::vec2(0.0, 13.0),
+                        egui::Align2::CENTER_CENTER,
+                        short_label(&task.member),
+                        egui::FontId::proportional(11.0),
+                        ui.visuals().weak_text_color(),
+                    );
+                }
             }
-        }
-    });
+        });
 }
 
 fn short_label(value: &str) -> String {
@@ -1299,9 +1540,14 @@ mod tests {
     fn flow_file_association_and_json_errors() {
         let source = Path::new("lab.camel");
         assert_eq!(companion_flow(source), PathBuf::from("lab.flow.json"));
-        assert_eq!(companion_source(Path::new("lab.flow.json")).as_deref(), Some(source));
+        assert_eq!(
+            companion_source(Path::new("lab.flow.json")).as_deref(),
+            Some(source)
+        );
         assert!(!is_flow(Path::new("lab.registry.json")));
-        assert!(parse_flow("// Camel workflow").unwrap_err().contains("line 1"));
+        assert!(parse_flow("// Camel workflow")
+            .unwrap_err()
+            .contains("line 1"));
         assert!(parse_flow(&format!("\u{feff}{LESSON_FLOW}")).is_ok());
     }
 
@@ -1313,7 +1559,15 @@ mod tests {
         fs::write(&source, LESSON_SOURCE).unwrap();
         fs::write(&flow, LESSON_FLOW).unwrap();
         let db = dir.path().join(".camel").join("society.sqlite");
-        let compile = || compile_saved(source.clone(), flow.clone(), db.clone(), LESSON_SOURCE.into(), LESSON_FLOW.into());
+        let compile = || {
+            compile_saved(
+                source.clone(),
+                flow.clone(),
+                db.clone(),
+                LESSON_SOURCE.into(),
+                LESSON_FLOW.into(),
+            )
+        };
         let receipt = compile().unwrap();
         assert_eq!(receipt.registry, compile().unwrap().registry);
         assert!(receipt.check_files().is_ok());
@@ -1327,7 +1581,10 @@ mod tests {
     fn graph_and_section_editor_preserve_typed_contracts() {
         let mut flow = parse_flow(LESSON_FLOW).unwrap();
         let graph = layers(&flow).unwrap();
-        assert_eq!(graph.iter().map(Vec::len).collect::<Vec<_>>(), vec![5, 1, 1]);
+        assert_eq!(
+            graph.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![5, 1, 1]
+        );
         assert!(apply_section(&mut flow, Section::Inputs(0), "{}").is_err());
         assert_eq!(flow.tasks[0].inputs.len(), 2);
         apply_section(&mut flow, Section::Inputs(0), "[]").unwrap();
@@ -1369,7 +1626,9 @@ mod tests {
                 member: "supervisor".into(),
                 entry: "Verify".into(),
                 depends_on: vec!["build".into()],
-                inputs: vec![Input::FromTask { task: "build".into() }],
+                inputs: vec![Input::FromTask {
+                    task: "build".into(),
+                }],
                 budget: budget(),
                 checks: Vec::new(),
                 repair_entry: None,
@@ -1388,27 +1647,51 @@ mod tests {
         let database = dir.path().join("society.sqlite");
         let program = CompiledProgram::load(&source).unwrap();
         let registry = Registry::compile(&program, flow.clone()).unwrap();
-        let mut runner = SocietyRunner::new(program, registry, Host::default(), SocietyStore::open(&database).unwrap());
+        let mut runner = SocietyRunner::new(
+            program,
+            registry,
+            Host::default(),
+            SocietyStore::open(&database).unwrap(),
+        );
         let report = runner.run().unwrap();
         assert_eq!(report.status, SocietyStatus::Accepted);
         let history = inspect_history(&database, Some(report.id.clone())).unwrap();
         assert_eq!(history.report.unwrap().id, report.id);
-        assert!(history.events.iter().any(|event| matches!(&event.data, JournalAction::Finalize { .. })));
-        let artifact = SocietyStore::open_inspection(&database).unwrap().artifact(&report.id).unwrap();
+        assert!(history
+            .events
+            .iter()
+            .any(|event| matches!(&event.data, JournalAction::Finalize { .. })));
+        let artifact = SocietyStore::open_inspection(&database)
+            .unwrap()
+            .artifact(&report.id)
+            .unwrap();
         let destination = dir.path().join("verified.json");
         write_new_json(&destination, &artifact).unwrap();
         assert!(write_new_json(&destination, &artifact).is_err());
 
-        flow.publication.checks[0].check.predicate = camel_audio_runtime::kernel::society::Predicate::Equals {
-            pointer: String::new(), expected: serde_json::json!(41),
-        };
+        flow.publication.checks[0].check.predicate =
+            camel_audio_runtime::kernel::society::Predicate::Equals {
+                pointer: String::new(),
+                expected: serde_json::json!(41),
+            };
         let program = CompiledProgram::load(&source).unwrap();
         let registry = Registry::compile(&program, flow).unwrap();
-        let mut runner = SocietyRunner::new(program, registry, Host::default(), SocietyStore::open(&database).unwrap());
+        let mut runner = SocietyRunner::new(
+            program,
+            registry,
+            Host::default(),
+            SocietyStore::open(&database).unwrap(),
+        );
         let report = runner.run().unwrap();
         assert_eq!(report.status, SocietyStatus::Blocked);
-        assert!(SocietyStore::open_inspection(&database).unwrap().artifact(&report.id).is_err());
-        assert!(inspect_history(&database, Some(report.id)).unwrap().report.is_some());
+        assert!(SocietyStore::open_inspection(&database)
+            .unwrap()
+            .artifact(&report.id)
+            .is_err());
+        assert!(inspect_history(&database, Some(report.id))
+            .unwrap()
+            .report
+            .is_some());
     }
 
     #[test]

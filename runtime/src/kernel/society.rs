@@ -318,7 +318,11 @@ fn read_json<T: serde::de::DeserializeOwned>(path: impl AsRef<Path>) -> KernelRe
     // Windows editors may save UTF-8 with a BOM. Accept only UTF-8 JSON,
     // retaining serde's exact line/column diagnostics for malformed content.
     let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
-    serde_json::from_slice(bytes).map_err(|e| invalid(format!("invalid society JSON: {e}. Expected a JSON flow or registry, not Camel source.")))
+    serde_json::from_slice(bytes).map_err(|e| {
+        invalid(format!(
+            "invalid society JSON: {e}. Expected a JSON flow or registry, not Camel source."
+        ))
+    })
 }
 fn validate_flow(program: &CompiledProgram, flow: &Flow) -> KernelResult<()> {
     if flow.version != VERSION

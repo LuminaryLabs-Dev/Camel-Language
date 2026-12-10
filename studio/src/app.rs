@@ -1287,7 +1287,11 @@ impl Studio {
             {
                 self.model_manager.open(&self.endpoint);
             }
-            if ui.button("Societies").on_hover_text("Create, compile, run and inspect agent societies").clicked() {
+            if ui
+                .button("Societies")
+                .on_hover_text("Create, compile, run and inspect agent societies")
+                .clicked()
+            {
                 self.open_society_manager();
             }
             ui.separator();
@@ -1316,8 +1320,12 @@ impl Studio {
             if ui
                 .add_enabled(
                     ready || (tab.doc.is_flow() && self.runner.is_none()),
-                    egui::Button::new(if tab.doc.is_flow() { "Run society…" } else { "Run workflow" })
-                        .fill(Color32::from_rgb(220, 231, 243)),
+                    egui::Button::new(if tab.doc.is_flow() {
+                        "Run society…"
+                    } else {
+                        "Run workflow"
+                    })
+                    .fill(Color32::from_rgb(220, 231, 243)),
                 )
                 .clicked()
             {
@@ -1402,7 +1410,11 @@ impl Studio {
             ui.weak("Flow JSON defines members, handoffs and verification. Run it with its Camel source in Society Manager.");
             match society_manager::parse_flow(&self.tabs[self.active].doc.text) {
                 Ok(flow) => {
-                    ui.label(format!("{} members · {} tasks", flow.members.len(), flow.tasks.len()));
+                    ui.label(format!(
+                        "{} members · {} tasks",
+                        flow.members.len(),
+                        flow.tasks.len()
+                    ));
                     ui.label(format!("Parallelism: {}", flow.parallelism));
                     ui.weak("JSON structure valid; full graph validation requires compilation.");
                 }
@@ -1894,7 +1906,9 @@ impl Studio {
     }
     fn society_tab(&self, path: &Path) -> Option<usize> {
         let path = canonical_path(path);
-        self.tabs.iter().position(|tab| tab.doc.path.as_ref() == Some(&path))
+        self.tabs
+            .iter()
+            .position(|tab| tab.doc.path.as_ref() == Some(&path))
     }
 
     fn ensure_society_tab(&mut self, path: &Path) -> Option<usize> {
@@ -1930,7 +1944,11 @@ impl Studio {
     }
 
     fn new_society_flow(&mut self) -> Result<(), String> {
-        let source = self.society_manager.source.clone().ok_or("Select saved Camel source first.")?;
+        let source = self
+            .society_manager
+            .source
+            .clone()
+            .ok_or("Select saved Camel source first.")?;
         let path = society_manager::companion_flow(&source);
         if path.exists() {
             self.society_manager.set_flow(path.clone());
@@ -1938,7 +1956,8 @@ impl Studio {
             self.society_manager.message = Some("Companion already exists; opened without overwriting. Edit it or explicitly replace its editor text with a template.".into());
             return Ok(());
         }
-        let declarations = self.ensure_society_tab(&source)
+        let declarations = self
+            .ensure_society_tab(&source)
             .map(|index| self.tabs[index].analysis.clone())
             .unwrap_or_default();
         let text = if society_manager::matches_lesson(&declarations) {
@@ -1964,7 +1983,9 @@ impl Studio {
         let mut source_doc = Document::new(society_manager::LESSON_SOURCE.to_owned());
         let mut flow_doc = Document::new(society_manager::LESSON_FLOW.to_owned());
         source_doc.save(&source)?;
-        flow_doc.save(&flow).map_err(|error| format!("Source was created, but companion flow could not be saved: {error}"))?;
+        flow_doc.save(&flow).map_err(|error| {
+            format!("Source was created, but companion flow could not be saved: {error}")
+        })?;
         self.society_manager.set_source(canonical_path(&source));
         self.society_manager.set_flow(canonical_path(&flow));
         self.open_society_files();
@@ -1977,16 +1998,31 @@ impl Studio {
         if self.runner.is_some() || self.approval_dialog || self.society_manager.busy() {
             return Err("Finish the current run or approval first.".into());
         }
-        let source = self.society_manager.source.clone().ok_or("Select saved Camel source.")?;
-        let flow = self.society_manager.flow.clone().ok_or("Select a society flow.")?;
-        let source_index = self.ensure_society_tab(&source).ok_or("Open or save the Camel source first.")?;
-        let flow_index = self.ensure_society_tab(&flow).ok_or("Create or open the companion flow first.")?;
+        let source = self
+            .society_manager
+            .source
+            .clone()
+            .ok_or("Select saved Camel source.")?;
+        let flow = self
+            .society_manager
+            .flow
+            .clone()
+            .ok_or("Select a society flow.")?;
+        let source_index = self
+            .ensure_society_tab(&source)
+            .ok_or("Open or save the Camel source first.")?;
+        let flow_index = self
+            .ensure_society_tab(&flow)
+            .ok_or("Create or open the companion flow first.")?;
         if !self.tabs[source_index].doc.is_camel() || !self.tabs[flow_index].doc.is_flow() {
             return Err("Select a .camel source and a .flow.json file.".into());
         }
         society_manager::parse_flow(&self.tabs[flow_index].doc.text)?;
         if self.tabs.iter().enumerate().any(|(index, tab)| {
-            index != source_index && index != flow_index && tab.doc.path.is_some() && tab.doc.dirty()
+            index != source_index
+                && index != flow_index
+                && tab.doc.path.is_some()
+                && tab.doc.dirty()
         }) {
             return Err("Save other edited files first, especially imported Camel modules.".into());
         }
@@ -1995,12 +2031,22 @@ impl Studio {
                 return Err("Could not save the selected file; edits remain in the editor.".into());
             }
             if !self.tabs[index].doc.unchanged_on_disk() {
-                return Err("A selected file changed outside Studio. Reopen it before compiling.".into());
+                return Err(
+                    "A selected file changed outside Studio. Reopen it before compiling.".into(),
+                );
             }
         }
         self.society_manager.compile(
-            self.tabs[source_index].doc.path.clone().ok_or("Missing source path")?,
-            self.tabs[flow_index].doc.path.clone().ok_or("Missing flow path")?,
+            self.tabs[source_index]
+                .doc
+                .path
+                .clone()
+                .ok_or("Missing source path")?,
+            self.tabs[flow_index]
+                .doc
+                .path
+                .clone()
+                .ok_or("Missing flow path")?,
             self.tabs[source_index].doc.text.clone(),
             self.tabs[flow_index].doc.text.clone(),
             launch,
@@ -2010,17 +2056,26 @@ impl Studio {
 
     fn prepare_managed_society_run(&mut self, receipt: CompileReceipt) -> Result<(), String> {
         if self.runner.is_some() || self.approval_dialog || self.pending.is_some() {
-            return Err("Another run or dialog is active. Compile and run again after closing it.".into());
+            return Err(
+                "Another run or dialog is active. Compile and run again after closing it.".into(),
+            );
         }
-        let source = self.society_tab(&receipt.source).ok_or("Selected Camel source was closed.")?;
-        let flow = self.society_tab(&receipt.flow).ok_or("Selected flow was closed.")?;
+        let source = self
+            .society_tab(&receipt.source)
+            .ok_or("Selected Camel source was closed.")?;
+        let flow = self
+            .society_tab(&receipt.flow)
+            .ok_or("Selected flow was closed.")?;
         if self.tabs[source].doc.text != receipt.source_text
             || self.tabs[flow].doc.text != receipt.flow_text
             || self.society_manager.source.as_ref() != Some(&receipt.source)
             || self.society_manager.flow.as_ref() != Some(&receipt.flow)
             || self.society_manager.database_path()? != receipt.database
         {
-            return Err("Source, flow or database selection changed during compilation. Compile again.".into());
+            return Err(
+                "Source, flow or database selection changed during compilation. Compile again."
+                    .into(),
+            );
         }
         receipt.check_files()?;
         self.active = source;
@@ -2054,10 +2109,22 @@ impl Studio {
         if !self.society_manager.open && !self.society_manager.busy() {
             return;
         }
-        let source_index = self.society_manager.source.as_deref().and_then(|path| self.society_tab(path));
-        let flow_index = self.society_manager.flow.as_deref().and_then(|path| self.society_tab(path));
-        let declarations = source_index.map(|index| self.tabs[index].analysis.clone()).unwrap_or_default();
-        let mut models = source_index.map(|index| self.tabs[index].agent_models.clone()).unwrap_or_default();
+        let source_index = self
+            .society_manager
+            .source
+            .as_deref()
+            .and_then(|path| self.society_tab(path));
+        let flow_index = self
+            .society_manager
+            .flow
+            .as_deref()
+            .and_then(|path| self.society_tab(path));
+        let declarations = source_index
+            .map(|index| self.tabs[index].analysis.clone())
+            .unwrap_or_default();
+        let mut models = source_index
+            .map(|index| self.tabs[index].agent_models.clone())
+            .unwrap_or_default();
         let available = self.model_manager.available_model_names(&self.endpoint);
         let before = flow_index.map(|index| self.tabs[index].doc.text.clone());
         let action = self.society_manager.show(
@@ -2082,14 +2149,22 @@ impl Studio {
         }
         let result = match action {
             Some(ManagerAction::ChooseSource) => {
-                if let Some(path) = rfd::FileDialog::new().set_directory(&self.root).add_filter("Camel source", &["camel"]).pick_file() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_directory(&self.root)
+                    .add_filter("Camel source", &["camel"])
+                    .pick_file()
+                {
                     self.society_manager.set_source(canonical_path(&path));
                     self.open_society_files();
                 }
                 Ok(())
             }
             Some(ManagerAction::ChooseFlow) => {
-                if let Some(path) = rfd::FileDialog::new().set_directory(&self.root).add_filter("Flow JSON", &["json"]).pick_file() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_directory(&self.root)
+                    .add_filter("Flow JSON", &["json"])
+                    .pick_file()
+                {
                     if society_manager::is_flow(&path) {
                         self.society_manager.set_flow(canonical_path(&path));
                         self.open_society_files();
@@ -2107,7 +2182,10 @@ impl Studio {
             }
             Some(ManagerAction::NewFlow) => self.new_society_flow(),
             Some(ManagerAction::NewLesson) => {
-                if let Some(folder) = rfd::FileDialog::new().set_directory(&self.root).pick_folder() {
+                if let Some(folder) = rfd::FileDialog::new()
+                    .set_directory(&self.root)
+                    .pick_folder()
+                {
                     self.new_society_lesson(&folder)
                 } else {
                     Ok(())

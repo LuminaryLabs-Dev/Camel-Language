@@ -145,12 +145,12 @@ impl Store {
                 "existing Camel database is required for inspection",
             ));
         }
-        let connection = Connection::open_with_flags(
-            path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .map_err(db)?;
-        connection.busy_timeout(Duration::from_secs(2)).map_err(db)?;
+        let connection =
+            Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(db)?;
+        connection
+            .busy_timeout(Duration::from_secs(2))
+            .map_err(db)?;
         let (id, version) = schema_identity(&connection)?;
         if id != APPLICATION_ID || version != SCHEMA_VERSION {
             return Err(KernelError::new(

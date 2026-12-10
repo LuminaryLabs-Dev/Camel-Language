@@ -184,7 +184,8 @@ pub fn scripts(root: &Path) -> Vec<PathBuf> {
 
 fn is_project_source_file(path: &Path) -> bool {
     crate::society_manager::is_flow(path)
-        || path.extension()
+        || path
+            .extension()
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| {
                 extension.eq_ignore_ascii_case("camel") || extension.eq_ignore_ascii_case("py")
