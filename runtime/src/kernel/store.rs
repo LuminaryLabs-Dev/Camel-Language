@@ -8,11 +8,12 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 const APPLICATION_ID: i64 = 0x43414d4c;
 const V1: &str = include_str!("schema/001.sql");
 const V2: &str = include_str!("schema/002.sql");
 const V3: &str = include_str!("schema/003.sql");
+const V4: &str = include_str!("schema/004.sql");
 pub const MAX_PAGE: u32 = 1000;
 pub const MAX_ARTIFACT_BYTES: usize = 1024 * 1024;
 
@@ -489,6 +490,10 @@ fn migrate(conn: &mut Connection) -> KernelResult<()> {
         tx.execute_batch(V3).map_err(db)?;
         tx.pragma_update(None, "user_version", 3).map_err(db)?;
     }
+    if version < 4 {
+        tx.execute_batch(V4).map_err(db)?;
+        tx.pragma_update(None, "user_version", 4).map_err(db)?;
+    }
     tx.commit().map_err(db)
 }
 
@@ -695,6 +700,10 @@ fn snapshot(conn: &Connection, destination: &Path) -> KernelResult<()> {
         // Preserve evidence and all R01 data; disable durable job mutations.
         if schema_identity(&copy)?.1 >= 3 {
             copy.execute("UPDATE durable_meta SET execution_enabled=0 WHERE id=1", [])
+                .map_err(db)?;
+        }
+        if schema_identity(&copy)?.1 >= 4 {
+            copy.execute("UPDATE memory_meta SET access_enabled=0 WHERE id=1", [])
                 .map_err(db)?;
         }
         integrity(&copy)?;

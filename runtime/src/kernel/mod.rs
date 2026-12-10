@@ -1,6 +1,7 @@
 //! Local persistent execution contracts and services.
 pub mod contract;
 pub mod durable;
+pub mod memory;
 pub mod service;
 pub mod store;
 
