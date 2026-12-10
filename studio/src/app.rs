@@ -593,7 +593,9 @@ impl Studio {
             self.notice=Some("Script changed on disk. Reopen it before running; Studio will not execute a different source than the editor.".into());
             return;
         }
-        let raw = if self.society_enabled {vec![]} else {
+        let raw = if self.society_enabled {
+            vec![]
+        } else {
             match tab.raw_arguments() {
                 Ok(a) => a,
                 Err(e) => {
@@ -611,8 +613,10 @@ impl Studio {
             .collect();
         // Validate the exact saved entry before replacing any prior run output.
         if !self.society_enabled {
-            if let Err(e)=CompiledProgram::load(&path).and_then(|p|p.parse_arguments(&entry,&raw).map(|_|())) {
-                self.notice=Some(e.to_string());
+            if let Err(e) = CompiledProgram::load(&path)
+                .and_then(|p| p.parse_arguments(&entry, &raw).map(|_| ()))
+            {
+                self.notice = Some(e.to_string());
                 return;
             }
         }
@@ -692,15 +696,26 @@ impl Studio {
         } else {
             None
         };
-        let society=if self.society_enabled {
-            if self.society_registry.trim().is_empty()||self.society_database.trim().is_empty()
-                ||self.durable_enabled||self.resume_checkpoint||!checkpoint.is_empty()
-                ||self.replay_cassette||!cassette.is_empty()||!self.evaluation_report_path.trim().is_empty() {
+        let society = if self.society_enabled {
+            if self.society_registry.trim().is_empty()
+                || self.society_database.trim().is_empty()
+                || self.durable_enabled
+                || self.resume_checkpoint
+                || !checkpoint.is_empty()
+                || self.replay_cassette
+                || !cassette.is_empty()
+                || !self.evaluation_report_path.trim().is_empty()
+            {
                 self.notice=Some("Supply society registry and database; clear standalone durable/checkpoint/cassette options.".into());
                 return;
             }
-            Some(SocietyRunOptions{registry:PathBuf::from(self.society_registry.trim()),database:PathBuf::from(self.society_database.trim())})
-        }else{None};
+            Some(SocietyRunOptions {
+                registry: PathBuf::from(self.society_registry.trim()),
+                database: PathBuf::from(self.society_database.trim()),
+            })
+        } else {
+            None
+        };
         let artifacts = RunArtifacts {
             society,
             memory_database,
@@ -854,11 +869,17 @@ impl Studio {
                         })
                     {
                         "Suspended"
-                    } else if success && self.result.as_ref().is_some_and(|result| {
-                        serde_json::from_str::<serde_json::Value>(result).ok().is_some_and(|value| {
-                            value.get("registry_id").is_some() && value.get("status").and_then(serde_json::Value::as_str)==Some("blocked")
+                    } else if success
+                        && self.result.as_ref().is_some_and(|result| {
+                            serde_json::from_str::<serde_json::Value>(result)
+                                .ok()
+                                .is_some_and(|value| {
+                                    value.get("registry_id").is_some()
+                                        && value.get("status").and_then(serde_json::Value::as_str)
+                                            == Some("blocked")
+                                })
                         })
-                    }) {
+                    {
                         "Blocked"
                     } else if success && self.result.is_some() {
                         "Completed"
