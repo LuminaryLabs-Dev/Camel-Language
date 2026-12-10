@@ -226,10 +226,7 @@ impl ProjectStore {
                     .and_then(Json::as_i64)
                     != checkpoint.metric
                 {
-                    return Err(error(
-                        ErrorClass::Persistence,
-                        "checkpoint metric mismatch",
-                    ));
+                    return Err(error(ErrorClass::Persistence, "checkpoint metric mismatch"));
                 }
                 Ok((checkpoint, artifact))
             })
@@ -256,9 +253,9 @@ impl ProjectStore {
         let (registry, revision, previous_metric) = match self.checkpoint_artifact(id)? {
             Some((checkpoint, artifact)) => (
                 plan.next_registry(program, template, &artifact)?,
-                checkpoint.checkpoint_revision.ok_or_else(|| {
-                    error(ErrorClass::Persistence, "checkpoint revision missing")
-                })?,
+                checkpoint
+                    .checkpoint_revision
+                    .ok_or_else(|| error(ErrorClass::Persistence, "checkpoint revision missing"))?,
                 checkpoint
                     .metric
                     .ok_or_else(|| error(ErrorClass::Persistence, "checkpoint metric missing"))?,

@@ -132,7 +132,10 @@ fn two_verified_passes_carry_checkpoint_across_reopen() {
         let outcome = completed(result);
         assert_eq!(outcome.checkpoint_revision, Some(1));
         assert_eq!(outcome.metric, Some(1));
-        assert_eq!(store.pass(&id, &pass.id).unwrap().state, PassState::Released);
+        assert_eq!(
+            store.pass(&id, &pass.id).unwrap().state,
+            PassState::Released
+        );
         assert!(runner(&path, program.clone(), registry.clone(), 1)
             .run_project(&id, &pass.id)
             .is_err());
@@ -151,7 +154,10 @@ fn two_verified_passes_carry_checkpoint_across_reopen() {
     let (checkpoint, artifact) = reopened.checkpoint_artifact(&id).unwrap().unwrap();
     assert_eq!(checkpoint, second);
     assert_eq!(artifact.value, json!(2));
-    assert_eq!(reopened.pass_outcome(&id, &first.pass_id).unwrap(), Some(first));
+    assert_eq!(
+        reopened.pass_outcome(&id, &first.pass_id).unwrap(),
+        Some(first)
+    );
 }
 
 #[test]
@@ -186,7 +192,10 @@ fn blocked_society_keeps_link_and_prevents_redispatch_or_manual_release() {
     let ProjectRun::RecoveryRequired { society_id } = result else {
         panic!("expected blocked society");
     };
-    assert_eq!(store.linked_society(&id, &pass.id).unwrap(), Some(society_id));
+    assert_eq!(
+        store.linked_society(&id, &pass.id).unwrap(),
+        Some(society_id)
+    );
     assert!(store.release(&id, &pass.id).is_err());
     assert!(runner(&path, program, registry, 1)
         .run_project(&id, &pass.id)
@@ -196,5 +205,8 @@ fn blocked_society_keeps_link_and_prevents_redispatch_or_manual_release() {
         Claim::Busy { .. }
     ));
     assert!(store.latest_checkpoint(&id).unwrap().is_none());
-    assert_eq!(SocietyStore::open(&path).unwrap().list(10).unwrap().len(), 1);
+    assert_eq!(
+        SocietyStore::open(&path).unwrap().list(10).unwrap().len(),
+        1
+    );
 }

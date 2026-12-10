@@ -286,7 +286,10 @@ impl ProjectStore {
             let now = now_ms();
             let old = live_pass(tx, id, pass, now)?;
             if super::project_progress::has_link(tx, pass)? {
-                return Err(error(ErrorClass::Conflict, "linked society must be resolved"));
+                return Err(error(
+                    ErrorClass::Conflict,
+                    "linked society must be resolved",
+                ));
             }
             close_pass(tx, &old, "released", now)
         })
