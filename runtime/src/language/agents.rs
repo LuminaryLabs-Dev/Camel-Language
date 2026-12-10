@@ -94,6 +94,9 @@ impl Context {
         Ok(value)
     }
     pub(crate) fn agent(&mut self, name: &str, prompt: Value, site: &Site) -> Result<Value> {
+        if self.shared.host.allowed_agents.as_ref().is_some_and(|allowed| !allowed.contains(name)) {
+            return Err(Error::at(site, "delegate cannot call another agent declaration"));
+        }
         let cassette = self.shared.host.cassette.clone();
         if !cassette.as_ref().is_some_and(|c| c.is_replay()) {
             self.shared.host.require_approval(Capability::Model, site)?;

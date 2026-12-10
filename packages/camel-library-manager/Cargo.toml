@@ -1,6 +1,6 @@
 [package]
 name = "camel-library-manager"
-version = "0.4.0"
+version = "0.5.0-alpha.1"
 edition = "2021"
 rust-version = "1.88"
 description = "Discover and manage Camel source libraries from a GitHub catalog"

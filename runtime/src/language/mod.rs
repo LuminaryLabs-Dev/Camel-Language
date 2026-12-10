@@ -28,6 +28,7 @@ pub use syntax::{
     Type,
 };
 pub use value::Value;
+pub(crate) use value::ensure_type;
 
 /// Maximum UTF-8 source bytes accepted for one Camel file.
 pub const MAX_SOURCE_BYTES: usize = 8 * 1024 * 1024;

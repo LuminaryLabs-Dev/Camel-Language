@@ -2,6 +2,7 @@
 pub mod contract;
 pub mod durable;
 pub mod memory;
+pub mod society;
 pub mod service;
 pub mod store;
 

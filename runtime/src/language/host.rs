@@ -523,6 +523,8 @@ pub struct Host {
     pub provider: Option<Arc<dyn ModelProvider>>,
     /// Per-run model overrides keyed by Camel agent declaration name.
     pub agent_models: BTreeMap<String, String>,
+    /// Optional trusted host restriction on callable agent declarations.
+    pub allowed_agents: Option<std::collections::BTreeSet<String>>,
     /// `Some` enables per-run capability approval; `None` preserves trusted embedding behavior.
     pub approved_capabilities: Option<std::collections::BTreeSet<Capability>>,
     pub tools: ToolRegistry,
@@ -539,6 +541,7 @@ impl Default for Host {
         Self {
             provider: None,
             agent_models: BTreeMap::new(),
+            allowed_agents: None,
             approved_capabilities: None,
             tools: ToolRegistry::standard(),
             recorder: Arc::new(|s| record_microphone(s).map_err(|e| e.to_string())),

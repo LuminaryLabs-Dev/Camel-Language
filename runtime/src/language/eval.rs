@@ -152,6 +152,7 @@ impl Engine {
             "provider": provider,
             "memory": self.host.memory.as_ref().map(|memory|memory.binding()),
             "agent_models": self.host.agent_models,
+            "allowed_agents": self.host.allowed_agents,
             "approvals": approvals,
             "recording_seconds": self.host.recording_seconds,
             "save_recording": self.host.save_recording,
