@@ -4,6 +4,7 @@ use crate::{
     library_manager::LibraryManager,
     model_manager::ModelManager,
     runner::{Runner, RunnerSettings, Update},
+    society_manager::{self, CompileReceipt, ManagerAction, SocietyManager},
     worker::{DurableRunOptions, Message, RunArtifacts, SocietyRunOptions},
 };
 use camel_audio_runtime::language::{
@@ -457,6 +458,8 @@ pub struct Studio {
     endpoint: String,
     library_manager: LibraryManager,
     model_manager: ModelManager,
+    society_manager: SocietyManager,
+    managed_society_launch: Option<CompileReceipt>,
     notice: Option<String>,
     pending: Option<Pending>,
     allow_close: bool,
@@ -534,6 +537,8 @@ impl Studio {
                 .unwrap_or_else(|_| "http://localhost:1234".into()),
             library_manager: LibraryManager::default(),
             model_manager: ModelManager::default(),
+            society_manager: SocietyManager::default(),
+            managed_society_launch: None,
             notice: None,
             pending: None,
             allow_close: false,
@@ -575,6 +580,8 @@ impl Studio {
                 dialog.add_filter("Camel script", &["camel"]).save_file()
             } else if self.tabs[index].doc.is_python() {
                 dialog.add_filter("Python source", &["py"]).save_file()
+            } else if self.tabs[index].doc.is_json() {
+                dialog.add_filter("JSON", &["json"]).save_file()
             } else {
                 dialog.save_file()
             }
@@ -589,6 +596,8 @@ impl Studio {
                 target.set_extension("camel");
             } else if self.tabs[index].doc.is_python() {
                 target.set_extension("py");
+            } else if self.tabs[index].doc.is_json() {
+                target.set_extension("json");
             }
         }
         match self.tabs[index].doc.save(&target) {
@@ -680,6 +689,10 @@ impl Studio {
         }
     }
     fn run(&mut self) {
+        if self.tabs[self.active].doc.is_flow() {
+            self.open_society_manager();
+            return;
+        }
         if !self.tabs[self.active].doc.is_camel() {
             self.notice = Some(
                 "This source file is viewable in Studio; only Camel scripts can run here.".into(),
@@ -695,6 +708,20 @@ impl Studio {
             return;
         }
         self.approval_confirmed = false;
+        if let Some(receipt) = &self.managed_society_launch {
+            if !self.society_enabled
+                || self.tabs[self.active].doc.path.as_ref() != Some(&receipt.source)
+                || Path::new(&self.society_registry) != receipt.registry
+                || Path::new(&self.society_database) != receipt.database
+            {
+                self.notice = Some("Manager run configuration changed. Compile and run from Society Manager again.".into());
+                return;
+            }
+            if let Err(error) = receipt.check_files() {
+                self.notice = Some(error);
+                return;
+            }
+        }
         let index = self.active;
         if self.tabs[index].checked != Some(self.tabs[index].revision)
             || self.tabs[index].error.is_some()
@@ -893,7 +920,11 @@ impl Studio {
                     .and_then(Path::file_stem)
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_else(|| "Workflow".into());
-                self.run_name = format!("{workflow_file} / {entry}");
+                self.run_name = if self.society_enabled {
+                    format!("{workflow_file} / Society")
+                } else {
+                    format!("{workflow_file} / {entry}")
+                };
                 self.run_status = "Running".into();
                 self.run_budget = RunBudget::from_limits(&Limits::default());
                 self.run_started = Some(Instant::now());
@@ -1074,7 +1105,25 @@ impl Studio {
                 self.save(self.active, true);
             }
             Action::Check => {
-                if !self.tabs[self.active].doc.is_camel() {
+                let doc = &self.tabs[self.active].doc;
+                if doc.is_json() {
+                    let result = if doc.is_flow() {
+                        society_manager::parse_flow(&doc.text).map(|_| ())
+                    } else {
+                        serde_json::from_str::<serde_json::Value>(
+                            doc.text.strip_prefix('\u{feff}').unwrap_or(&doc.text),
+                        )
+                        .map(|_| ())
+                        .map_err(|error| error.to_string())
+                    };
+                    self.notice = Some(match result {
+                        Ok(()) if doc.is_flow() => "Flow JSON structure is valid. Open Society Manager to validate the graph against its Camel source.".into(),
+                        Ok(()) => "JSON syntax is valid.".into(),
+                        Err(error) => error,
+                    });
+                    return;
+                }
+                if !doc.is_camel() {
                     self.notice = Some(
                         "This source file is viewable in Studio; Camel checks only .camel files."
                             .into(),
@@ -1199,6 +1248,10 @@ impl Studio {
                     self.model_manager.open(&self.endpoint);
                     ui.close();
                 }
+                if ui.button("Society Manager…").clicked() {
+                    self.open_society_manager();
+                    ui.close();
+                }
                 if ui.button("Manage Libraries…").clicked() {
                     self.library_manager.open();
                     ui.close();
@@ -1233,13 +1286,18 @@ impl Studio {
             {
                 self.model_manager.open(&self.endpoint);
             }
+            if ui.button("Societies").on_hover_text("Create, compile, run and inspect agent societies").clicked() {
+                self.open_society_manager();
+            }
             ui.separator();
             if ui
                 .add_enabled(
-                    self.tabs[self.active].doc.is_camel(),
+                    self.tabs[self.active].doc.is_camel() || self.tabs[self.active].doc.is_json(),
                     egui::Button::new("Check"),
                 )
-                .on_hover_text(if !self.tabs[self.active].doc.is_camel() {
+                .on_hover_text(if self.tabs[self.active].doc.is_json() {
+                    "Validate JSON syntax and flow structure; compile societies in Society Manager"
+                } else if !self.tabs[self.active].doc.is_camel() {
                     "Non-Camel source is shown as text; Camel validation is unavailable"
                 } else {
                     "Validate workflow; never runs agents or records audio"
@@ -1256,8 +1314,9 @@ impl Studio {
                 && self.runner.is_none();
             if ui
                 .add_enabled(
-                    ready,
-                    egui::Button::new("Run workflow").fill(Color32::from_rgb(220, 231, 243)),
+                    ready || (tab.doc.is_flow() && self.runner.is_none()),
+                    egui::Button::new(if tab.doc.is_flow() { "Run society…" } else { "Run workflow" })
+                        .fill(Color32::from_rgb(220, 231, 243)),
                 )
                 .clicked()
             {
@@ -1320,7 +1379,7 @@ impl Studio {
             .show(ui, |ui| {
                 tree.show(ui, Path::new(""), selected, &mut open);
                 if self.files.is_empty() {
-                    ui.weak("No .camel or .py files found");
+                    ui.weak("No .camel, .py or .flow.json files found");
                 }
             });
         ui.separator();
@@ -1337,6 +1396,24 @@ impl Studio {
         }
     }
     fn inspector(&mut self, ui: &mut egui::Ui) {
+        if self.tabs[self.active].doc.is_flow() {
+            ui.strong("Society setup");
+            ui.weak("Flow JSON defines members, handoffs and verification. Run it with its Camel source in Society Manager.");
+            match society_manager::parse_flow(&self.tabs[self.active].doc.text) {
+                Ok(flow) => {
+                    ui.label(format!("{} members · {} tasks", flow.members.len(), flow.tasks.len()));
+                    ui.label(format!("Parallelism: {}", flow.parallelism));
+                    ui.weak("JSON structure valid; full graph validation requires compilation.");
+                }
+                Err(error) => {
+                    ui.colored_label(Color32::from_rgb(165, 55, 45), error);
+                }
+            }
+            if ui.button("Open Society Manager").clicked() {
+                self.open_society_manager();
+            }
+            return;
+        }
         ui.strong("Workflow setup");
         ui.label(RichText::new("Inputs and components").size(11.0).weak());
         ui.separator();
@@ -1534,17 +1611,28 @@ impl Studio {
             });
         ui.separator();
         if !self.tabs[self.active].doc.is_camel() {
-            let source_kind = if self.tabs[self.active].doc.is_python() {
-                "Python"
+            if self.tabs[self.active].doc.is_flow() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.weak("Society flow JSON · validate structure with Ctrl+F5");
+                    if ui.button("Open Society Manager").clicked() {
+                        self.open_society_manager();
+                    }
+                });
             } else {
-                "Text/source"
-            };
-            ui.label(
-                RichText::new(format!(
-                    "{source_kind} file • view and edit only; Camel runs .camel files"
-                ))
-                .weak(),
-            );
+                let source_kind = if self.tabs[self.active].doc.is_python() {
+                    "Python"
+                } else if self.tabs[self.active].doc.is_json() {
+                    "JSON"
+                } else {
+                    "Text/source"
+                };
+                ui.label(
+                    RichText::new(format!(
+                        "{source_kind} file • view and edit only; Camel runs .camel files"
+                    ))
+                    .weak(),
+                );
+            }
             ui.separator();
         }
         if self.find_open {
@@ -1623,14 +1711,14 @@ impl Studio {
             }
         }
         let tab = &mut self.tabs[self.active];
-        let camel_source = tab.doc.is_camel();
+        let syntax_source = tab.doc.is_camel() || tab.doc.is_json();
         let (changed, cursor) = editor::show(
             ui,
             &mut tab.doc.text,
             egui::Id::new(("editor", tab.id)),
             tab.jump.take(),
             &editor_diagnostics,
-            camel_source,
+            syntax_source,
         );
         tab.cursor = cursor;
         if changed {
@@ -1673,10 +1761,14 @@ impl Studio {
                     }
                 }
                 ui.separator();
-                ui.checkbox(&mut self.society_enabled,"Run agent society (sealed task registry)");
+                ui.add_enabled_ui(self.managed_society_launch.is_none(), |ui| {
+                    ui.checkbox(&mut self.society_enabled,"Run agent society (sealed task registry)");
+                });
                 if self.society_enabled {
-                    ui.add(egui::TextEdit::singleline(&mut self.society_registry).hint_text("Compiled society registry JSON").desired_width(320.0));
-                    ui.add(egui::TextEdit::singleline(&mut self.society_database).hint_text("Private society SQLite path").desired_width(320.0));
+                    ui.add_enabled_ui(self.managed_society_launch.is_none(), |ui| {
+                        ui.add(egui::TextEdit::singleline(&mut self.society_registry).hint_text("Compiled society registry JSON").desired_width(320.0));
+                        ui.add(egui::TextEdit::singleline(&mut self.society_database).hint_text("Private society SQLite path").desired_width(320.0));
+                    });
                     ui.label("Registry defines all entries, arguments, permissions and artifact checks. Member jobs are durable; no automatic graph retry.");
                     ui.separator();
                 }
@@ -1732,8 +1824,10 @@ impl Studio {
                 self.approval_dialog = false;
                 self.approval_confirmed = true;
                 self.run();
+                self.clear_managed_society_mode();
             } else if cancel {
                 self.approval_dialog = false;
+                self.clear_managed_society_mode();
             }
         }
         let Some(pending) = self.pending else {
@@ -1797,6 +1891,243 @@ impl Studio {
             }
         }
     }
+    fn society_tab(&self, path: &Path) -> Option<usize> {
+        let path = canonical_path(path);
+        self.tabs.iter().position(|tab| tab.doc.path.as_ref() == Some(&path))
+    }
+
+    fn ensure_society_tab(&mut self, path: &Path) -> Option<usize> {
+        if let Some(index) = self.society_tab(path) {
+            return Some(index);
+        }
+        if !path.is_file() {
+            return None;
+        }
+        let previous = self.active;
+        self.open(path);
+        self.active = previous;
+        self.society_tab(path)
+    }
+
+    fn open_society_manager(&mut self) {
+        let active = self.tabs[self.active].doc.path.clone();
+        if self.runner.is_none() && self.managed_society_launch.is_none() {
+            self.society_manager.open_for(active.as_deref());
+            self.open_society_files();
+        } else {
+            self.society_manager.open = true;
+        }
+    }
+
+    fn open_society_files(&mut self) {
+        if let Some(source) = self.society_manager.source.clone() {
+            self.ensure_society_tab(&source);
+        }
+        if let Some(flow) = self.society_manager.flow.clone() {
+            self.ensure_society_tab(&flow);
+        }
+    }
+
+    fn new_society_flow(&mut self) -> Result<(), String> {
+        let source = self.society_manager.source.clone().ok_or("Select saved Camel source first.")?;
+        let path = society_manager::companion_flow(&source);
+        if path.exists() {
+            self.society_manager.set_flow(path.clone());
+            self.ensure_society_tab(&path);
+            self.society_manager.message = Some("Companion already exists; opened without overwriting. Edit it or explicitly replace its editor text with a template.".into());
+            return Ok(());
+        }
+        let declarations = self.ensure_society_tab(&source)
+            .map(|index| self.tabs[index].analysis.clone())
+            .unwrap_or_default();
+        let text = if society_manager::matches_lesson(&declarations) {
+            society_manager::LESSON_FLOW.to_owned()
+        } else {
+            society_manager::starter_flow()
+        };
+        let mut document = Document::new(text);
+        document.save(&path)?;
+        self.society_manager.set_flow(canonical_path(&path));
+        self.open_society_files();
+        self.files = document::scripts(&self.root);
+        self.society_manager.message = Some("Companion flow created. Configure the tasks and publication contract, then save and compile.".into());
+        Ok(())
+    }
+
+    fn new_society_lesson(&mut self, folder: &Path) -> Result<(), String> {
+        let source = folder.join("release_society.camel");
+        let flow = society_manager::companion_flow(&source);
+        if source.exists() || flow.exists() {
+            return Err("Example files already exist in this folder. Select an empty folder or open the existing files; nothing was overwritten.".into());
+        }
+        let mut source_doc = Document::new(society_manager::LESSON_SOURCE.to_owned());
+        let mut flow_doc = Document::new(society_manager::LESSON_FLOW.to_owned());
+        source_doc.save(&source)?;
+        flow_doc.save(&flow).map_err(|error| format!("Source was created, but companion flow could not be saved: {error}"))?;
+        self.society_manager.set_source(canonical_path(&source));
+        self.society_manager.set_flow(canonical_path(&flow));
+        self.open_society_files();
+        self.files = document::scripts(&self.root);
+        self.society_manager.message = Some("Lesson 7 example created. Select your model for the six agents and save, compile & run.".into());
+        Ok(())
+    }
+
+    fn compile_society(&mut self, launch: bool) -> Result<(), String> {
+        if self.runner.is_some() || self.approval_dialog || self.society_manager.busy() {
+            return Err("Finish the current run or approval first.".into());
+        }
+        let source = self.society_manager.source.clone().ok_or("Select saved Camel source.")?;
+        let flow = self.society_manager.flow.clone().ok_or("Select a society flow.")?;
+        let source_index = self.ensure_society_tab(&source).ok_or("Open or save the Camel source first.")?;
+        let flow_index = self.ensure_society_tab(&flow).ok_or("Create or open the companion flow first.")?;
+        if !self.tabs[source_index].doc.is_camel() || !self.tabs[flow_index].doc.is_flow() {
+            return Err("Select a .camel source and a .flow.json file.".into());
+        }
+        society_manager::parse_flow(&self.tabs[flow_index].doc.text)?;
+        if self.tabs.iter().enumerate().any(|(index, tab)| {
+            index != source_index && index != flow_index && tab.doc.path.is_some() && tab.doc.dirty()
+        }) {
+            return Err("Save other edited files first, especially imported Camel modules.".into());
+        }
+        for index in [source_index, flow_index] {
+            if self.tabs[index].doc.dirty() && !self.save(index, false) {
+                return Err("Could not save the selected file; edits remain in the editor.".into());
+            }
+            if !self.tabs[index].doc.unchanged_on_disk() {
+                return Err("A selected file changed outside Studio. Reopen it before compiling.".into());
+            }
+        }
+        self.society_manager.compile(
+            self.tabs[source_index].doc.path.clone().ok_or("Missing source path")?,
+            self.tabs[flow_index].doc.path.clone().ok_or("Missing flow path")?,
+            self.tabs[source_index].doc.text.clone(),
+            self.tabs[flow_index].doc.text.clone(),
+            launch,
+        );
+        Ok(())
+    }
+
+    fn prepare_managed_society_run(&mut self, receipt: CompileReceipt) -> Result<(), String> {
+        if self.runner.is_some() || self.approval_dialog || self.pending.is_some() {
+            return Err("Another run or dialog is active. Compile and run again after closing it.".into());
+        }
+        let source = self.society_tab(&receipt.source).ok_or("Selected Camel source was closed.")?;
+        let flow = self.society_tab(&receipt.flow).ok_or("Selected flow was closed.")?;
+        if self.tabs[source].doc.text != receipt.source_text
+            || self.tabs[flow].doc.text != receipt.flow_text
+            || self.society_manager.source.as_ref() != Some(&receipt.source)
+            || self.society_manager.flow.as_ref() != Some(&receipt.flow)
+            || self.society_manager.database_path()? != receipt.database
+        {
+            return Err("Source, flow or database selection changed during compilation. Compile again.".into());
+        }
+        receipt.check_files()?;
+        self.active = source;
+        self.society_enabled = true;
+        self.society_registry = receipt.registry.to_string_lossy().into_owned();
+        self.society_database = receipt.database.to_string_lossy().into_owned();
+        // The manager's explicit run action selects society execution, which
+        // cannot combine with standalone durable or legacy replay modes.
+        self.durable_enabled = false;
+        self.checkpoint_path.clear();
+        self.resume_checkpoint = false;
+        self.cassette_path.clear();
+        self.replay_cassette = false;
+        self.evaluation_report_path.clear();
+        self.approval_confirmed = false;
+        self.managed_society_launch = Some(receipt);
+        self.society_manager.follow_new_run();
+        self.run();
+        Ok(())
+    }
+
+    fn clear_managed_society_mode(&mut self) {
+        if self.managed_society_launch.take().is_some() {
+            self.society_enabled = false;
+            self.society_registry.clear();
+            self.society_database.clear();
+        }
+    }
+
+    fn draw_society_manager(&mut self, ctx: &egui::Context) {
+        if !self.society_manager.open && !self.society_manager.busy() {
+            return;
+        }
+        let source_index = self.society_manager.source.as_deref().and_then(|path| self.society_tab(path));
+        let flow_index = self.society_manager.flow.as_deref().and_then(|path| self.society_tab(path));
+        let declarations = source_index.map(|index| self.tabs[index].analysis.clone()).unwrap_or_default();
+        let mut models = source_index.map(|index| self.tabs[index].agent_models.clone()).unwrap_or_default();
+        let available = self.model_manager.available_model_names(&self.endpoint);
+        let before = flow_index.map(|index| self.tabs[index].doc.text.clone());
+        let action = self.society_manager.show(
+            ctx,
+            &self.root,
+            flow_index.map(|index| &mut self.tabs[index].doc),
+            &declarations,
+            &mut models,
+            &available,
+            self.runner.is_some() || self.approval_dialog,
+        );
+        if let Some(index) = source_index {
+            self.tabs[index].agent_models = models;
+        }
+        if let Some(index) = flow_index {
+            if before.as_deref() != Some(self.tabs[index].doc.text.as_str()) {
+                self.tabs[index].invalidate_analysis();
+                self.tabs[index].revision += 1;
+                self.tabs[index].changed = Instant::now();
+            }
+        }
+        let result = match action {
+            Some(ManagerAction::ChooseSource) => {
+                if let Some(path) = rfd::FileDialog::new().set_directory(&self.root).add_filter("Camel source", &["camel"]).pick_file() {
+                    self.society_manager.set_source(canonical_path(&path));
+                    self.open_society_files();
+                }
+                Ok(())
+            }
+            Some(ManagerAction::ChooseFlow) => {
+                if let Some(path) = rfd::FileDialog::new().set_directory(&self.root).add_filter("Flow JSON", &["json"]).pick_file() {
+                    if society_manager::is_flow(&path) {
+                        self.society_manager.set_flow(canonical_path(&path));
+                        self.open_society_files();
+                        Ok(())
+                    } else {
+                        Err("Choose a .flow.json definition, not a compiled registry or arbitrary JSON.".into())
+                    }
+                } else {
+                    Ok(())
+                }
+            }
+            Some(ManagerAction::OpenFiles) => {
+                self.open_society_files();
+                Ok(())
+            }
+            Some(ManagerAction::NewFlow) => self.new_society_flow(),
+            Some(ManagerAction::NewLesson) => {
+                if let Some(folder) = rfd::FileDialog::new().set_directory(&self.root).pick_folder() {
+                    self.new_society_lesson(&folder)
+                } else {
+                    Ok(())
+                }
+            }
+            Some(ManagerAction::Compile { launch }) => self.compile_society(launch),
+            Some(ManagerAction::Stop) => {
+                self.action(Action::Stop, ctx);
+                Ok(())
+            }
+            None => Ok(()),
+        };
+        if let Err(error) = result {
+            self.society_manager.message = Some(error);
+        }
+        if let Some(receipt) = self.society_manager.take_launch() {
+            if let Err(error) = self.prepare_managed_society_run(receipt) {
+                self.society_manager.message = Some(error);
+            }
+        }
+    }
+
     pub fn draw(&mut self, ctx: &egui::Context) {
         self.poll();
         self.analyze(false);
@@ -1853,8 +2184,9 @@ impl Studio {
         self.model_manager.show(ctx);
         if let Some(endpoint) = self.model_manager.take_endpoint_for_runs() {
             self.endpoint = endpoint;
-            self.notice = Some("Ollama is selected for the next workflow run.".into());
+            self.notice = Some("Model server selected for the next workflow run.".into());
         }
+        self.draw_society_manager(ctx);
         let tab = &self.tabs[self.active];
         let workflow_title = tab
             .doc

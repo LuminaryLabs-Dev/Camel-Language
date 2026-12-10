@@ -134,6 +134,35 @@ impl Store {
         })
     }
 
+    /// Inspect an existing current-schema journal without creating files,
+    /// migrating schemas or acquiring write transactions. The connection
+    /// cannot execute mutations, even if a caller uses a write API.
+    pub fn open_inspection(path: impl AsRef<Path>) -> KernelResult<Self> {
+        let path = path.as_ref();
+        if !path.is_file() {
+            return Err(KernelError::new(
+                ErrorClass::NotFound,
+                "existing Camel database is required for inspection",
+            ));
+        }
+        let connection = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(db)?;
+        connection.busy_timeout(Duration::from_secs(2)).map_err(db)?;
+        let (id, version) = schema_identity(&connection)?;
+        if id != APPLICATION_ID || version != SCHEMA_VERSION {
+            return Err(KernelError::new(
+                ErrorClass::IncompatibleSchema,
+                "inspection requires an existing current-schema Camel database",
+            ));
+        }
+        Ok(Self {
+            connection: Arc::new(Mutex::new(connection)),
+        })
+    }
+
     pub(super) fn lock(&self) -> KernelResult<MutexGuard<'_, Connection>> {
         self.connection
             .lock()

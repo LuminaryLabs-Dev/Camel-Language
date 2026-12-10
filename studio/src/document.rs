@@ -53,6 +53,20 @@ impl Document {
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| extension.eq_ignore_ascii_case("py"))
     }
+    pub fn is_json(&self) -> bool {
+        self.path
+            .as_deref()
+            .and_then(Path::extension)
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+    }
+
+    pub fn is_flow(&self) -> bool {
+        self.path
+            .as_deref()
+            .is_some_and(crate::society_manager::is_flow)
+    }
+
     pub fn is_camel(&self) -> bool {
         self.path.as_ref().is_none_or(|path| {
             path.extension()
@@ -119,7 +133,7 @@ impl Document {
     }
 }
 
-/// Recursively inventory Camel and Python source files, excluding generated environments.
+/// Recursively inventory Camel, Python and society flow files, excluding generated environments.
 pub fn scripts(root: &Path) -> Vec<PathBuf> {
     fn visit(root: &Path, out: &mut Vec<PathBuf>) {
         let Ok(entries) = fs::read_dir(root) else {
@@ -144,6 +158,7 @@ pub fn scripts(root: &Path) -> Vec<PathBuf> {
                     "build",
                     "node_modules",
                     ".codex",
+                    ".camel",
                     ".venv",
                     "venv",
                     "__pycache__",
@@ -168,11 +183,12 @@ pub fn scripts(root: &Path) -> Vec<PathBuf> {
 }
 
 fn is_project_source_file(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("camel") || extension.eq_ignore_ascii_case("py")
-        })
+    crate::society_manager::is_flow(path)
+        || path.extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                extension.eq_ignore_ascii_case("camel") || extension.eq_ignore_ascii_case("py")
+            })
 }
 
 #[cfg(test)]
@@ -211,6 +227,23 @@ mod tests {
         d.save(&new).unwrap();
         assert!(!d.dirty());
     }
+    #[test]
+    fn inventory_includes_flow_files_but_not_generated_registries() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(".camel")).unwrap();
+        fs::write(dir.path().join("lab.camel"), "").unwrap();
+        fs::write(dir.path().join("lab.flow.json"), "{}").unwrap();
+        fs::write(dir.path().join("private.json"), "{}").unwrap();
+        fs::write(dir.path().join(".camel/old.flow.json"), "{}").unwrap();
+        assert_eq!(
+            scripts(dir.path()),
+            vec![
+                dir.path().join("lab.camel"),
+                dir.path().join("lab.flow.json"),
+            ]
+        );
+    }
+
     #[test]
     fn inventory_ignores_distribution_and_build_copies() {
         let dir = tempfile::tempdir().unwrap();

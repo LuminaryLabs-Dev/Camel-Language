@@ -333,7 +333,7 @@ impl SocietyManager {
         if self.flow.as_ref() == Some(&path) {
             return;
         }
-        if let Some(source) = companion_source(&path).filter(|source| source.is_file()) {
+        if let Some(source) = companion_source(&path).and_then(|source| source.canonicalize().ok()) {
             self.set_source(source);
         }
         self.flow = Some(path);
@@ -406,6 +406,14 @@ impl SocietyManager {
 
     pub fn take_launch(&mut self) -> Option<CompileReceipt> {
         self.launch.take()
+    }
+
+    pub fn follow_new_run(&mut self) {
+        self.selected = None;
+        self.history = History::default();
+        self.refresh_at = None;
+        self.history_error = None;
+        self.history_visible = true;
     }
 
     fn poll_work(&mut self) {
@@ -791,8 +799,7 @@ impl SocietyManager {
                 self.refresh_history();
             }
             if ui.button("Follow newest run").clicked() {
-                self.selected = None;
-                self.refresh_at = None;
+                self.follow_new_run();
             }
             if self.history_receiver.is_some() {
                 ui.spinner();

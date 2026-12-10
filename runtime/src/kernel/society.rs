@@ -315,7 +315,10 @@ fn read_json<T: serde::de::DeserializeOwned>(path: impl AsRef<Path>) -> KernelRe
     if bytes.len() > MAX_FLOW_BYTES + 4096 {
         return Err(invalid("society definition exceeds bounded registry size"));
     }
-    serde_json::from_slice(&bytes).map_err(|e| invalid(format!("invalid society JSON: {e}")))
+    // Windows editors may save UTF-8 with a BOM. Accept only UTF-8 JSON,
+    // retaining serde's exact line/column diagnostics for malformed content.
+    let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
+    serde_json::from_slice(bytes).map_err(|e| invalid(format!("invalid society JSON: {e}. Expected a JSON flow or registry, not Camel source.")))
 }
 fn validate_flow(program: &CompiledProgram, flow: &Flow) -> KernelResult<()> {
     if flow.version != VERSION
@@ -824,6 +827,12 @@ impl SocietyStore {
             store: Store::open(path)?,
         })
     }
+    pub fn open_inspection(path: impl AsRef<Path>) -> KernelResult<Self> {
+        Ok(Self {
+            store: Store::open_inspection(path)?,
+        })
+    }
+
     pub fn from_store(store: Store) -> Self {
         Self { store }
     }
