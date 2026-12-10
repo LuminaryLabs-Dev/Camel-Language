@@ -1828,7 +1828,6 @@ fn binary(op: &str, a: Value, b: Value, s: &Site) -> Result<Value> {
     }
 }
 
-
 #[cfg(test)]
 mod durable_heartbeat_tests {
     use super::*;
