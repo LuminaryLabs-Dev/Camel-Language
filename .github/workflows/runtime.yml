@@ -38,6 +38,8 @@ jobs:
         run: cargo test --manifest-path runtime/Cargo.toml --locked --test agent_societies -- --nocapture
       - name: Verify R05 project scheduling and fenced recovery
         run: cargo test --manifest-path runtime/Cargo.toml --locked --test project_operations -- --nocapture
+      - name: Verify R05 verified project compounding and checkpoint handoffs
+        run: cargo test --manifest-path runtime/Cargo.toml --locked --test project_progress -- --nocapture
       - name: Verify source library lock reproducibility
         shell: pwsh
         run: |

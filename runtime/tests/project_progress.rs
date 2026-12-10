@@ -50,7 +50,8 @@ fn template(increase: bool) -> (CompiledProgram, Registry) {
          "evidence_tasks":["review"],"checks":[
             {"task":"advance","check":{"id":"verified","predicate":{"kind":"external","verifier":"exact"}}}
          ]}
-    })).unwrap();
+    }))
+    .unwrap();
     let registry = Registry::compile(&program, flow).unwrap();
     (program, registry)
 }
@@ -90,11 +91,23 @@ fn claim(store: &ProjectStore, project: &ProjectId, key: &str) -> ProjectPass {
     pass
 }
 
-fn runner(path: &Path, program: CompiledProgram, registry: Registry, expected: i64) -> SocietyRunner {
+fn runner(
+    path: &Path,
+    program: CompiledProgram,
+    registry: Registry,
+    expected: i64,
+) -> SocietyRunner {
     let mut verifiers = Verifiers::default();
-    verifiers.register("exact", Arc::new(Exact(expected))).unwrap();
-    SocietyRunner::new(program, registry, Host::default(), SocietyStore::open(path).unwrap())
-        .with_verifiers(verifiers)
+    verifiers
+        .register("exact", Arc::new(Exact(expected)))
+        .unwrap();
+    SocietyRunner::new(
+        program,
+        registry,
+        Host::default(),
+        SocietyStore::open(path).unwrap(),
+    )
+    .with_verifiers(verifiers)
 }
 
 fn completed(result: ProjectRun) -> PassOutcome {
@@ -127,7 +140,11 @@ fn two_verified_passes_carry_checkpoint_across_reopen() {
     };
     let reopened = ProjectStore::open(&path).unwrap();
     let pass = claim(&reopened, &id, "second");
-    let second = completed(runner(&path, program, registry, 2).run_project(&id, &pass.id).unwrap());
+    let second = completed(
+        runner(&path, program, registry, 2)
+            .run_project(&id, &pass.id)
+            .unwrap(),
+    );
     assert_eq!(second.checkpoint_revision, Some(2));
     assert_eq!(second.metric, Some(2));
     assert_ne!(first.society_id, second.society_id);
@@ -145,7 +162,11 @@ fn verified_but_nonimproving_artifact_does_not_advance() {
     let id = provision(&path, &registry);
     let store = ProjectStore::open(&path).unwrap();
     let pass = claim(&store, &id, "nonimproving");
-    let outcome = completed(runner(&path, program, registry, 0).run_project(&id, &pass.id).unwrap());
+    let outcome = completed(
+        runner(&path, program, registry, 0)
+            .run_project(&id, &pass.id)
+            .unwrap(),
+    );
     assert_eq!(outcome.reason, "no_progress");
     assert_eq!(outcome.checkpoint_revision, None);
     assert!(store.latest_checkpoint(&id).unwrap().is_none());
@@ -167,8 +188,13 @@ fn blocked_society_keeps_link_and_prevents_redispatch_or_manual_release() {
     };
     assert_eq!(store.linked_society(&id, &pass.id).unwrap(), Some(society_id));
     assert!(store.release(&id, &pass.id).is_err());
-    assert!(runner(&path, program, registry, 1).run_project(&id, &pass.id).is_err());
-    assert!(matches!(store.claim(&id, 120_000).unwrap(), Claim::Busy { .. }));
+    assert!(runner(&path, program, registry, 1)
+        .run_project(&id, &pass.id)
+        .is_err());
+    assert!(matches!(
+        store.claim(&id, 120_000).unwrap(),
+        Claim::Busy { .. }
+    ));
     assert!(store.latest_checkpoint(&id).unwrap().is_none());
     assert_eq!(SocietyStore::open(&path).unwrap().list(10).unwrap().len(), 1);
 }

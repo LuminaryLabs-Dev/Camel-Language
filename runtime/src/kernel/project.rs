@@ -432,7 +432,7 @@ fn read_pass(conn: &Connection, id: &ProjectId, pass: &ProjectPassId) -> KernelR
     })
 }
 
-pub(super) fn open_pass(conn: &Connection, id: &ProjectId) -> KernelResult<Option<ProjectPass>> {
+fn open_pass(conn: &Connection, id: &ProjectId) -> KernelResult<Option<ProjectPass>> {
     let pass: Option<String> = conn
         .query_row(
             "SELECT id FROM project_passes WHERE project_id=?1 AND state='running'",

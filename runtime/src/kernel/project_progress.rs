@@ -91,7 +91,10 @@ impl ProjectPlan {
 
     fn validate_template(&self, template: &Registry) -> KernelResult<()> {
         if template.id != self.template_registry_id {
-            return Err(error(ErrorClass::Conflict, "project registry template changed"));
+            return Err(error(
+                ErrorClass::Conflict,
+                "project registry template changed",
+            ));
         }
         let flow = &template.flow;
         let independent = flow.publication.checks.iter().any(|gate| {
@@ -110,7 +113,10 @@ impl ProjectPlan {
             .find(|task| task.id == self.handoff_task)
             .and_then(|task| task.inputs.get(self.handoff_input));
         if !matches!(slot, Some(Input::Literal { .. })) {
-            return Err(error(ErrorClass::InvalidInput, "invalid project handoff slot"));
+            return Err(error(
+                ErrorClass::InvalidInput,
+                "invalid project handoff slot",
+            ));
         }
         Ok(())
     }
@@ -147,7 +153,10 @@ impl ProjectStore {
             require_enabled(tx)?;
             let project = read_project(tx, id)?;
             if project.passes_started != 0 || project.state == ProjectState::Retired {
-                return Err(error(ErrorClass::InvalidTransition, "project already started or retired"));
+                return Err(error(
+                    ErrorClass::InvalidTransition,
+                    "project already started or retired",
+                ));
             }
             tx.execute(
                 "INSERT INTO project_plans VALUES(?1,?2)",
@@ -205,13 +214,22 @@ impl ProjectStore {
                 let artifact = SocietyStore::from_store(self.store.clone())
                     .artifact(&checkpoint.society_id)?;
                 if artifact.source.value_digest != checkpoint.artifact_digest {
-                    return Err(error(ErrorClass::Persistence, "checkpoint artifact mismatch"));
+                    return Err(error(
+                        ErrorClass::Persistence,
+                        "checkpoint artifact mismatch",
+                    ));
                 }
                 let plan = self.progress_plan(id)?;
-                if artifact.value.pointer(&plan.metric_pointer).and_then(Json::as_i64)
+                if artifact
+                    .value
+                    .pointer(&plan.metric_pointer)
+                    .and_then(Json::as_i64)
                     != checkpoint.metric
                 {
-                    return Err(error(ErrorClass::Persistence, "checkpoint metric mismatch"));
+                    return Err(error(
+                        ErrorClass::Persistence,
+                        "checkpoint metric mismatch",
+                    ));
                 }
                 Ok((checkpoint, artifact))
             })
@@ -265,7 +283,10 @@ impl ProjectStore {
     ) -> KernelResult<ProjectRun> {
         let artifact = SocietyStore::from_store(self.store.clone()).artifact(society)?;
         if artifact.registry_id != prepared.registry.id {
-            return Err(error(ErrorClass::Conflict, "project artifact registry mismatch"));
+            return Err(error(
+                ErrorClass::Conflict,
+                "project artifact registry mismatch",
+            ));
         }
         let independent = artifact.verification.iter().any(|receipt| {
             receipt.passed
@@ -275,7 +296,10 @@ impl ProjectStore {
                 && receipt.verifier.starts_with("external:")
         });
         if !independent {
-            return Err(error(ErrorClass::Approval, "independent artifact evidence missing"));
+            return Err(error(
+                ErrorClass::Approval,
+                "independent artifact evidence missing",
+            ));
         }
         let metric = artifact
             .value
@@ -291,7 +315,12 @@ impl ProjectStore {
             {
                 "no_progress"
             }
-            Some(_) if prepared.plan.next_registry(program, &prepared.registry, &artifact).is_err() => {
+            Some(_)
+                if prepared
+                    .plan
+                    .next_registry(program, &prepared.registry, &artifact)
+                    .is_err() =>
+            {
                 "handoff_invalid"
             }
             Some(_) => "advanced",
@@ -350,9 +379,8 @@ fn read_plan(conn: &Connection, id: &ProjectId) -> KernelResult<ProjectPlan> {
         )
         .optional()
         .map_err(db)?;
-    let plan: ProjectPlan = decode(
-        &data.ok_or_else(|| error(ErrorClass::NotFound, "project plan missing"))?,
-    )?;
+    let plan: ProjectPlan =
+        decode(&data.ok_or_else(|| error(ErrorClass::NotFound, "project plan missing"))?)?;
     plan.validate()?;
     Ok(plan)
 }
@@ -405,18 +433,20 @@ fn read_outcome(
         )
         .optional()
         .map_err(db)?;
-    row.map(|(society, checkpoint_revision, metric, artifact_digest, reason, completed_ms)| {
-        Ok(PassOutcome {
-            project_id: id.clone(),
-            pass_id: pass.clone(),
-            society_id: society.parse()?,
-            checkpoint_revision,
-            metric,
-            artifact_digest,
-            reason,
-            completed_ms,
-        })
-    })
+    row.map(
+        |(society, checkpoint_revision, metric, artifact_digest, reason, completed_ms)| {
+            Ok(PassOutcome {
+                project_id: id.clone(),
+                pass_id: pass.clone(),
+                society_id: society.parse()?,
+                checkpoint_revision,
+                metric,
+                artifact_digest,
+                reason,
+                completed_ms,
+            })
+        },
+    )
     .transpose()
 }
 
@@ -444,14 +474,26 @@ pub(super) fn bind(
         || read_plan(conn, id)? != prepared.plan
         || current_revision(conn, id)? != prepared.revision
     {
-        return Err(error(ErrorClass::Conflict, "project pass or checkpoint changed"));
+        return Err(error(
+            ErrorClass::Conflict,
+            "project pass or checkpoint changed",
+        ));
     }
     if current.lease_until_ms.saturating_sub(now) < prepared.registry.flow.wall_timeout_ms {
-        return Err(error(ErrorClass::Deadline, "project lease shorter than society deadline"));
+        return Err(error(
+            ErrorClass::Deadline,
+            "project lease shorter than society deadline",
+        ));
     }
     conn.execute(
         "INSERT INTO project_society_links VALUES(?1,?2,?3,?4,?5)",
-        params![id.as_str(), pass.as_str(), society.as_str(), prepared.revision, now],
+        params![
+            id.as_str(),
+            pass.as_str(),
+            society.as_str(),
+            prepared.revision,
+            now
+        ],
     )
     .map_err(db)?;
     Ok(())
