@@ -2,6 +2,10 @@
 
 Camel is a programming language for agentic workflows. The development candidate targets **v.0.5.0-alpha.1**, with language edition **0.2** unchanged. The [0.3.1 stabilization baseline](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48130801077) is certified; the new [R01 intelligence kernel](docs/production/R01-intelligence-kernel.md) is an opt-in development feature, not a certified release.
 
+## Autonomous project operations (R05 candidate)
+
+The shared Rust kernel has persistent project scheduling and deduplicated event claims, exclusive pass leases, immutable project plans, and an evidence-gated compounding API. An embedding host can bind a claimed pass to a sealed R04 society and advance a typed checkpoint only after independent verification and measurable progress. See the [R05 guide](docs/production/R05-autonomous-operations.md). No automatic service, project CLI/Studio controls, whole-project recovery or public release is claimed.
+
 ## Agent societies (R04 candidate)
 
 Compile a trusted, typed dependency graph with `camel society compile Camel/examples/agent_society.camel Camel/examples/agent_society.flow.json .camel/society-registry.json`, then run it with `camel society run Camel/examples/agent_society.camel .camel/society-registry.json .camel/society.sqlite`. Each member task has its own narrower grant and linked durable job. Independent checks gate the local artifact export, and bounded repair handles rejected outputs. Studio executes the same sealed registry. See the [R04 guide](docs/production/R04-agent-societies.md). No automatic graph restart or external deployment is implied.

@@ -845,17 +845,30 @@ impl SocietyStore {
         }
     }
     fn start(&self, registry: &Registry) -> KernelResult<SocietyId> {
-        self.store.write(|tx|{
-            Self::enabled(tx)?;
-            let id=SocietyId::from_hex(&random_hex(tx)?)?;
-            tx.execute("INSERT INTO society_runs(id,registry_id,registry_json,status,created_ms) VALUES(?1,?2,?3,'running',?4)",params![id.as_str(),registry.id,json(registry)?,now_ms()]).map_err(db)?;
-            journal(tx,&id,&Action::Start{registry_id:registry.id.clone()})?;
-            Ok(id)
-        })
+        self.store.write(|tx| Self::start_in(tx, registry))
+    }
+    fn start_in(tx: &Transaction<'_>, registry: &Registry) -> KernelResult<SocietyId> {
+        Self::enabled(tx)?;
+        let id = SocietyId::from_hex(&random_hex(tx)?)?;
+        tx.execute(
+            "INSERT INTO society_runs(id,registry_id,registry_json,status,created_ms)
+             VALUES(?1,?2,?3,'running',?4)",
+            params![id.as_str(), registry.id, json(registry)?, now_ms()],
+        )
+        .map_err(db)?;
+        journal(
+            tx,
+            &id,
+            &Action::Start {
+                registry_id: registry.id.clone(),
+            },
+        )?;
+        Ok(id)
     }
     fn dispatch(&self, id: &SocietyId, task: &Task, ordinal: u32, job: &JobId) -> KernelResult<()> {
         self.store.write(|tx| {
             Self::enabled(tx)?;
+            super::project_progress::ensure_dispatch(tx, id)?;
             tx.execute(
                 "INSERT INTO society_attempts VALUES(?1,?2,?3,?4)",
                 params![id.as_str(), task.id, ordinal, job.as_str()],
@@ -1209,6 +1222,32 @@ impl SocietyRunner {
         self.validate()?;
         let id = self.store.start(&self.registry)?;
         self.run_started(id)
+    }
+    /// Run exactly one claimed project pass. A second invocation cannot reuse
+    /// the same pass, even if the first execution has crashed.
+    pub fn run_project(
+        mut self,
+        project: &ProjectId,
+        pass: &ProjectPassId,
+    ) -> KernelResult<super::project_progress::ProjectRun> {
+        use super::{project::ProjectStore, project_progress};
+        self.validate()?;
+        let projects = ProjectStore::from_store(self.store.store.clone());
+        let prepared = projects.prepare(project, pass, &self.program, &self.registry)?;
+        self.registry = prepared.registry.clone();
+        self.validate()?;
+        let id = self.store.store.write(|tx| {
+            let id = SocietyStore::start_in(tx, &self.registry)?;
+            project_progress::bind(tx, project, pass, &id, &prepared)?;
+            Ok(id)
+        })?;
+        let report = self.run_started(id)?;
+        if report.status != SocietyStatus::Accepted {
+            return Ok(project_progress::ProjectRun::RecoveryRequired {
+                society_id: report.id,
+            });
+        }
+        projects.finish_progress(project, pass, &report.id, &self.program, &prepared)
     }
     fn run_started(&self, id: SocietyId) -> KernelResult<Report> {
         let flow = &self.registry.flow;

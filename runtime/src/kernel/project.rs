@@ -118,7 +118,7 @@ pub enum Claim {
 
 #[derive(Clone)]
 pub struct ProjectStore {
-    store: Store,
+    pub(super) store: Store,
 }
 
 impl ProjectStore {
@@ -285,6 +285,9 @@ impl ProjectStore {
             require_enabled(tx)?;
             let now = now_ms();
             let old = live_pass(tx, id, pass, now)?;
+            if super::project_progress::has_link(tx, pass)? {
+                return Err(error(ErrorClass::Conflict, "linked society must be resolved"));
+            }
             close_pass(tx, &old, "released", now)
         })
     }
@@ -341,7 +344,7 @@ fn deadline(now: u64, ms: u64) -> KernelResult<u64> {
         .ok_or_else(|| error(ErrorClass::InvalidInput, "project timestamp overflow"))
 }
 
-fn require_enabled(conn: &Connection) -> KernelResult<()> {
+pub(super) fn require_enabled(conn: &Connection) -> KernelResult<()> {
     let enabled: bool = conn
         .query_row(
             "SELECT dispatch_enabled FROM project_meta WHERE id=1",
@@ -358,7 +361,7 @@ fn require_enabled(conn: &Connection) -> KernelResult<()> {
     Ok(())
 }
 
-fn read_project(conn: &Connection, id: &ProjectId) -> KernelResult<Project> {
+pub(super) fn read_project(conn: &Connection, id: &ProjectId) -> KernelResult<Project> {
     let (name, state, interval_ms, next_due_ms, max_passes, passes_started, created_ms) = conn
         .query_row(
             "SELECT name,state,interval_ms,next_due_ms,max_passes,passes_started,created_ms
@@ -429,7 +432,7 @@ fn read_pass(conn: &Connection, id: &ProjectId, pass: &ProjectPassId) -> KernelR
     })
 }
 
-fn open_pass(conn: &Connection, id: &ProjectId) -> KernelResult<Option<ProjectPass>> {
+pub(super) fn open_pass(conn: &Connection, id: &ProjectId) -> KernelResult<Option<ProjectPass>> {
     let pass: Option<String> = conn
         .query_row(
             "SELECT id FROM project_passes WHERE project_id=?1 AND state='running'",
@@ -442,7 +445,7 @@ fn open_pass(conn: &Connection, id: &ProjectId) -> KernelResult<Option<ProjectPa
         .transpose()
 }
 
-fn live_pass(
+pub(super) fn live_pass(
     conn: &Connection,
     id: &ProjectId,
     pass: &ProjectPassId,
@@ -456,7 +459,7 @@ fn live_pass(
     Ok(record)
 }
 
-fn close_pass(
+pub(super) fn close_pass(
     conn: &Connection,
     pass: &ProjectPass,
     state: &str,
