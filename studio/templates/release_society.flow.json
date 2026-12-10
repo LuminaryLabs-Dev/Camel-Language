@@ -1,0 +1,492 @@
+{
+  "version": 1,
+  "name": "release-readiness-society",
+  "supervisor": "supervisor",
+  "members": [
+    {
+      "id": "supervisor",
+      "role": "supervisor",
+      "parent": null,
+      "agent": null,
+      "capabilities": [
+        "model"
+      ],
+      "budget": {
+        "steps": 24000,
+        "tasks": 16,
+        "tool_calls": 64,
+        "tokens": 30000
+      }
+    },
+    {
+      "id": "correctness",
+      "role": "reviewer",
+      "parent": "supervisor",
+      "agent": "CorrectnessExpert",
+      "capabilities": [
+        "model"
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 4096
+      }
+    },
+    {
+      "id": "security",
+      "role": "reviewer",
+      "parent": "supervisor",
+      "agent": "SecurityExpert",
+      "capabilities": [
+        "model"
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 4096
+      }
+    },
+    {
+      "id": "performance",
+      "role": "reviewer",
+      "parent": "supervisor",
+      "agent": "PerformanceExpert",
+      "capabilities": [
+        "model"
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 4096
+      }
+    },
+    {
+      "id": "reliability",
+      "role": "reviewer",
+      "parent": "supervisor",
+      "agent": "ReliabilityExpert",
+      "capabilities": [
+        "model"
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 4096
+      }
+    },
+    {
+      "id": "maintainability",
+      "role": "reviewer",
+      "parent": "supervisor",
+      "agent": "MaintainabilityExpert",
+      "capabilities": [
+        "model"
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 4096
+      }
+    },
+    {
+      "id": "coordinator",
+      "role": "planner",
+      "parent": "supervisor",
+      "agent": "ReleaseCoordinator",
+      "capabilities": [
+        "model"
+      ],
+      "budget": {
+        "steps": 4000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 8192
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "correctness",
+      "member": "correctness",
+      "entry": "AssessCorrectness",
+      "depends_on": [],
+      "inputs": [
+        {
+          "kind": "literal",
+          "value": 100
+        },
+        {
+          "kind": "literal",
+          "value": 5
+        }
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 4096
+      },
+      "checks": [
+        {
+          "id": "name",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/name",
+            "expected": "Correctness"
+          }
+        },
+        {
+          "id": "checks",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/checks",
+            "expected": 100
+          }
+        },
+        {
+          "id": "failures",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/failures",
+            "expected": 5
+          }
+        }
+      ],
+      "repair_entry": null,
+      "max_repairs": 0
+    },
+    {
+      "id": "security",
+      "member": "security",
+      "entry": "AssessSecurity",
+      "depends_on": [],
+      "inputs": [
+        {
+          "kind": "literal",
+          "value": 100
+        },
+        {
+          "kind": "literal",
+          "value": 2
+        }
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 4096
+      },
+      "checks": [
+        {
+          "id": "name",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/name",
+            "expected": "Security"
+          }
+        },
+        {
+          "id": "checks",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/checks",
+            "expected": 100
+          }
+        },
+        {
+          "id": "failures",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/failures",
+            "expected": 2
+          }
+        }
+      ],
+      "repair_entry": null,
+      "max_repairs": 0
+    },
+    {
+      "id": "performance",
+      "member": "performance",
+      "entry": "AssessPerformance",
+      "depends_on": [],
+      "inputs": [
+        {
+          "kind": "literal",
+          "value": 100
+        },
+        {
+          "kind": "literal",
+          "value": 10
+        }
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 4096
+      },
+      "checks": [
+        {
+          "id": "name",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/name",
+            "expected": "Performance"
+          }
+        },
+        {
+          "id": "checks",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/checks",
+            "expected": 100
+          }
+        },
+        {
+          "id": "failures",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/failures",
+            "expected": 10
+          }
+        }
+      ],
+      "repair_entry": null,
+      "max_repairs": 0
+    },
+    {
+      "id": "reliability",
+      "member": "reliability",
+      "entry": "AssessReliability",
+      "depends_on": [],
+      "inputs": [
+        {
+          "kind": "literal",
+          "value": 100
+        },
+        {
+          "kind": "literal",
+          "value": 0
+        }
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 4096
+      },
+      "checks": [
+        {
+          "id": "name",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/name",
+            "expected": "Reliability"
+          }
+        },
+        {
+          "id": "checks",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/checks",
+            "expected": 100
+          }
+        },
+        {
+          "id": "failures",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/failures",
+            "expected": 0
+          }
+        }
+      ],
+      "repair_entry": null,
+      "max_repairs": 0
+    },
+    {
+      "id": "maintainability",
+      "member": "maintainability",
+      "entry": "AssessMaintainability",
+      "depends_on": [],
+      "inputs": [
+        {
+          "kind": "literal",
+          "value": 100
+        },
+        {
+          "kind": "literal",
+          "value": 3
+        }
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 4096
+      },
+      "checks": [
+        {
+          "id": "name",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/name",
+            "expected": "Maintainability"
+          }
+        },
+        {
+          "id": "checks",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/checks",
+            "expected": 100
+          }
+        },
+        {
+          "id": "failures",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/failures",
+            "expected": 3
+          }
+        }
+      ],
+      "repair_entry": null,
+      "max_repairs": 0
+    },
+    {
+      "id": "coordinate",
+      "member": "coordinator",
+      "entry": "Coordinate",
+      "depends_on": [
+        "correctness",
+        "security",
+        "performance",
+        "reliability",
+        "maintainability"
+      ],
+      "inputs": [
+        {
+          "kind": "from_task",
+          "task": "correctness"
+        },
+        {
+          "kind": "from_task",
+          "task": "security"
+        },
+        {
+          "kind": "from_task",
+          "task": "performance"
+        },
+        {
+          "kind": "from_task",
+          "task": "reliability"
+        },
+        {
+          "kind": "from_task",
+          "task": "maintainability"
+        }
+      ],
+      "budget": {
+        "steps": 4000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 8192
+      },
+      "checks": [],
+      "repair_entry": null,
+      "max_repairs": 0
+    },
+    {
+      "id": "verify",
+      "member": "supervisor",
+      "entry": "VerifyRelease",
+      "depends_on": [
+        "coordinate"
+      ],
+      "inputs": [
+        {
+          "kind": "from_task",
+          "task": "coordinate"
+        }
+      ],
+      "budget": {
+        "steps": 3000,
+        "tasks": 2,
+        "tool_calls": 8,
+        "tokens": 1024
+      },
+      "checks": [],
+      "repair_entry": null,
+      "max_repairs": 0
+    }
+  ],
+  "parallelism": 2,
+  "max_fan_out": 6,
+  "max_actions": 32,
+  "max_rejections": 0,
+  "wall_timeout_ms": 600000,
+  "publication": {
+    "source_task": "coordinate",
+    "supervisor_task": "verify",
+    "evidence_tasks": [
+      "correctness",
+      "security",
+      "performance",
+      "reliability",
+      "maintainability"
+    ],
+    "checks": [
+      {
+        "task": "coordinate",
+        "check": {
+          "id": "total-checks",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/totalChecks",
+            "expected": 500
+          }
+        }
+      },
+      {
+        "task": "coordinate",
+        "check": {
+          "id": "total-failures",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/totalFailures",
+            "expected": 20
+          }
+        }
+      },
+      {
+        "task": "coordinate",
+        "check": {
+          "id": "release-decision",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "/releaseAccepted",
+            "expected": false
+          }
+        }
+      },
+      {
+        "task": "verify",
+        "check": {
+          "id": "independent-verification",
+          "predicate": {
+            "kind": "equals",
+            "pointer": "",
+            "expected": true
+          }
+        }
+      }
+    ]
+  }
+}

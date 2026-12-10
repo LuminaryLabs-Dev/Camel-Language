@@ -30,7 +30,7 @@ pub fn show(
     id: egui::Id,
     jump: Option<(usize, usize)>,
     diagnostics: &[Diagnostic],
-    camel_source: bool,
+    syntax_source: bool,
 ) -> (bool, (usize, usize)) {
     if let Some((line, column)) = jump {
         let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
@@ -73,7 +73,7 @@ pub fn show(
                 }
                 let layout_font = font.clone();
                 let mut layout = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, _: f32| {
-                    let job = if camel_source {
+                    let job = if syntax_source {
                         highlight(buf.as_str(), diagnostics)
                     } else {
                         let mut job = LayoutJob::default();
@@ -82,7 +82,7 @@ pub fn show(
                             0.0,
                             TextFormat {
                                 font_id: layout_font.clone(),
-                                color: Color32::from_rgb(222, 225, 230),
+                                color: ui.visuals().text_color(),
                                 ..Default::default()
                             },
                         );

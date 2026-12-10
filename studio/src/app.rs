@@ -4,6 +4,7 @@ use crate::{
     library_manager::LibraryManager,
     model_manager::ModelManager,
     runner::{Runner, RunnerSettings, Update},
+    society_manager::{self, CompileReceipt, ManagerAction, SocietyManager},
     worker::{DurableRunOptions, Message, RunArtifacts, SocietyRunOptions},
 };
 use camel_audio_runtime::language::{
@@ -81,6 +82,151 @@ struct Argument {
     default: Option<String>,
     use_default: bool,
 }
+fn literal_argument_default(ty: &str, source: &str) -> Option<String> {
+    if ty == "string" {
+        serde_json::from_str::<String>(source).ok()
+    } else {
+        serde_json::from_str::<serde_json::Value>(source)
+            .ok()
+            .map(|_| source.to_owned())
+    }
+}
+
+impl Argument {
+    fn reset(&mut self) {
+        if let Some(default) = &self.default {
+            self.text = literal_argument_default(&self.ty, default).unwrap_or_default();
+            self.use_default = true;
+        }
+    }
+
+    fn set_override(&mut self, value: String) {
+        self.text = value;
+        self.use_default = false;
+    }
+
+    fn stepped_integer(&self, delta: i64) -> Option<i64> {
+        self.text.parse::<i64>().ok()?.checked_add(delta)
+    }
+
+    fn step_integer(&mut self, delta: i64) {
+        if let Some(value) = self.stepped_integer(delta) {
+            self.set_override(value.to_string());
+        }
+    }
+
+    fn edit_text(&mut self, ui: &mut egui::Ui, width: f32, hint: &str) {
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut self.text)
+                .desired_width(width)
+                .hint_text(hint),
+        );
+        if response.changed() {
+            self.use_default = false;
+        }
+    }
+
+    fn show(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(&self.name);
+            ui.weak(display_type(&self.ty));
+        });
+        let dynamic_default = self.use_default
+            && self
+                .default
+                .as_deref()
+                .is_some_and(|d| literal_argument_default(&self.ty, d).is_none());
+        match self.ty.as_str() {
+            "int" => {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(self.stepped_integer(-1).is_some(), egui::Button::new("−"))
+                        .on_hover_text("Decrease by 1")
+                        .clicked()
+                    {
+                        self.step_integer(-1);
+                    }
+                    let width = (ui.available_width() - 34.0).max(24.0);
+                    let hint = if dynamic_default {
+                        "Default at run"
+                    } else {
+                        "Whole number"
+                    };
+                    self.edit_text(ui, width, hint);
+                    if ui
+                        .add_enabled(self.stepped_integer(1).is_some(), egui::Button::new("+"))
+                        .on_hover_text("Increase by 1")
+                        .clicked()
+                    {
+                        self.step_integer(1);
+                    }
+                });
+                if !self.use_default && self.text.parse::<i64>().is_err() {
+                    ui.colored_label(ui.visuals().error_fg_color, "Enter a valid whole number.");
+                }
+            }
+            "bool" => {
+                ui.horizontal(|ui| {
+                    if ui.selectable_label(self.text == "true", "True").clicked() {
+                        self.set_override("true".into());
+                    }
+                    if ui.selectable_label(self.text == "false", "False").clicked() {
+                        self.set_override("false".into());
+                    }
+                });
+                if !self.use_default && self.text.parse::<bool>().is_err() {
+                    ui.weak("Select True or False.");
+                }
+            }
+            _ => {
+                let hint = if dynamic_default {
+                    "Default evaluated when run"
+                } else {
+                    match self.ty.as_str() {
+                        "string" => "Enter text",
+                        "double" => "Enter a number",
+                        _ => "Enter JSON",
+                    }
+                };
+                self.edit_text(ui, f32::INFINITY, hint);
+                if self.ty == "double"
+                    && !self.use_default
+                    && !self.text.parse::<f64>().is_ok_and(f64::is_finite)
+                {
+                    ui.colored_label(ui.visuals().error_fg_color, "Enter a finite number.");
+                }
+            }
+        }
+        if self.default.is_some() {
+            if self.use_default {
+                if dynamic_default {
+                    ui.weak("Using default (evaluated when run)");
+                } else {
+                    ui.weak("Using default");
+                }
+            } else {
+                ui.horizontal(|ui| {
+                    ui.weak("Custom input");
+                    if ui
+                        .small_button("Reset")
+                        .on_hover_text("Restore source default")
+                        .clicked()
+                    {
+                        self.reset();
+                    }
+                });
+            }
+            // Display source text, never execute a default expression in the editor.
+            if let Some(default) = &self.default {
+                ui.weak(format!("Default: {default}"));
+            }
+        } else {
+            ui.weak("Required input");
+        }
+        ui.add_space(6.0);
+    }
+}
+
 struct Tab {
     id: u64,
     doc: Document,
@@ -117,6 +263,7 @@ impl Tab {
         }
     }
     fn select_workflow(&mut self, name: String) {
+        let same_workflow = self.workflow == name;
         self.workflow = name;
         let params = self
             .analysis
@@ -128,24 +275,21 @@ impl Tab {
         self.arguments = params
             .into_iter()
             .map(|p| {
-                let previous = old.iter().find(|a| a.name == p.name && a.ty == p.ty);
-                let literal = p.default.as_ref().and_then(|d| {
-                    if p.ty == "string" {
-                        serde_json::from_str::<String>(d).ok()
-                    } else {
-                        serde_json::from_str::<serde_json::Value>(d)
-                            .ok()
-                            .map(|_| d.clone())
-                    }
-                });
+                let previous = old
+                    .iter()
+                    .find(|a| same_workflow && a.name == p.name && a.ty == p.ty && !a.use_default);
+                let literal = p
+                    .default
+                    .as_deref()
+                    .and_then(|d| literal_argument_default(&p.ty, d));
                 Argument {
                     name: p.name,
                     ty: p.ty,
                     text: previous
                         .map(|a| a.text.clone())
-                        .unwrap_or_else(|| literal.clone().unwrap_or_default()),
+                        .unwrap_or_else(|| literal.unwrap_or_default()),
                     default: p.default,
-                    use_default: previous.map(|a| a.use_default).unwrap_or(p.optional),
+                    use_default: previous.is_none() && p.optional,
                 }
             })
             .collect();
@@ -162,18 +306,9 @@ impl Tab {
             .map(|a| {
                 if a.use_default {
                     let d = a.default.as_deref().ok_or("Missing default")?;
-                    if a.ty == "string" {
-                        serde_json::from_str::<String>(d).map_err(|_| {
-                            format!("Enter {} explicitly before supplying later inputs.", a.name)
-                        })
-                    } else if serde_json::from_str::<serde_json::Value>(d).is_ok() {
-                        Ok(d.into())
-                    } else {
-                        Err(format!(
-                            "Enter {} explicitly before supplying later parameters",
-                            a.name
-                        ))
-                    }
+                    literal_argument_default(&a.ty, d).ok_or_else(|| {
+                        format!("Enter {} explicitly before supplying later inputs.", a.name)
+                    })
                 } else {
                     Ok(a.text.clone())
                 }
@@ -323,6 +458,8 @@ pub struct Studio {
     endpoint: String,
     library_manager: LibraryManager,
     model_manager: ModelManager,
+    society_manager: SocietyManager,
+    managed_society_launch: Option<CompileReceipt>,
     notice: Option<String>,
     pending: Option<Pending>,
     allow_close: bool,
@@ -400,6 +537,8 @@ impl Studio {
                 .unwrap_or_else(|_| "http://localhost:1234".into()),
             library_manager: LibraryManager::default(),
             model_manager: ModelManager::default(),
+            society_manager: SocietyManager::default(),
+            managed_society_launch: None,
             notice: None,
             pending: None,
             allow_close: false,
@@ -441,6 +580,8 @@ impl Studio {
                 dialog.add_filter("Camel script", &["camel"]).save_file()
             } else if self.tabs[index].doc.is_python() {
                 dialog.add_filter("Python source", &["py"]).save_file()
+            } else if self.tabs[index].doc.is_json() {
+                dialog.add_filter("JSON", &["json"]).save_file()
             } else {
                 dialog.save_file()
             }
@@ -455,6 +596,8 @@ impl Studio {
                 target.set_extension("camel");
             } else if self.tabs[index].doc.is_python() {
                 target.set_extension("py");
+            } else if self.tabs[index].doc.is_json() {
+                target.set_extension("json");
             }
         }
         match self.tabs[index].doc.save(&target) {
@@ -546,6 +689,10 @@ impl Studio {
         }
     }
     fn run(&mut self) {
+        if self.tabs[self.active].doc.is_flow() {
+            self.open_society_manager();
+            return;
+        }
         if !self.tabs[self.active].doc.is_camel() {
             self.notice = Some(
                 "This source file is viewable in Studio; only Camel scripts can run here.".into(),
@@ -561,9 +708,24 @@ impl Studio {
             return;
         }
         self.approval_confirmed = false;
+        if let Some(receipt) = &self.managed_society_launch {
+            if !self.society_enabled
+                || self.tabs[self.active].doc.path.as_ref() != Some(&receipt.source)
+                || Path::new(&self.society_registry) != receipt.registry.as_path()
+                || Path::new(&self.society_database) != receipt.database.as_path()
+            {
+                self.notice = Some("Manager run configuration changed. Compile and run from Society Manager again.".into());
+                return;
+            }
+            if let Err(error) = receipt.check_files() {
+                self.notice = Some(error);
+                return;
+            }
+        }
         let index = self.active;
-        if self.tabs[index].checked != Some(self.tabs[index].revision)
-            || self.tabs[index].error.is_some()
+        if self.managed_society_launch.is_none()
+            && (self.tabs[index].checked != Some(self.tabs[index].revision)
+                || self.tabs[index].error.is_some())
         {
             self.notice = Some(
                 "Wait for the current source check, and fix any problems before running.".into(),
@@ -759,7 +921,11 @@ impl Studio {
                     .and_then(Path::file_stem)
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_else(|| "Workflow".into());
-                self.run_name = format!("{workflow_file} / {entry}");
+                self.run_name = if self.society_enabled {
+                    format!("{workflow_file} / Society")
+                } else {
+                    format!("{workflow_file} / {entry}")
+                };
                 self.run_status = "Running".into();
                 self.run_budget = RunBudget::from_limits(&Limits::default());
                 self.run_started = Some(Instant::now());
@@ -940,7 +1106,25 @@ impl Studio {
                 self.save(self.active, true);
             }
             Action::Check => {
-                if !self.tabs[self.active].doc.is_camel() {
+                let doc = &self.tabs[self.active].doc;
+                if doc.is_json() {
+                    let result = if doc.is_flow() {
+                        society_manager::parse_flow(&doc.text).map(|_| ())
+                    } else {
+                        serde_json::from_str::<serde_json::Value>(
+                            doc.text.strip_prefix('\u{feff}').unwrap_or(&doc.text),
+                        )
+                        .map(|_| ())
+                        .map_err(|error| error.to_string())
+                    };
+                    self.notice = Some(match result {
+                        Ok(()) if doc.is_flow() => "Flow JSON structure is valid. Open Society Manager to validate the graph against its Camel source.".into(),
+                        Ok(()) => "JSON syntax is valid.".into(),
+                        Err(error) => error,
+                    });
+                    return;
+                }
+                if !doc.is_camel() {
                     self.notice = Some(
                         "This source file is viewable in Studio; Camel checks only .camel files."
                             .into(),
@@ -1062,7 +1246,11 @@ impl Studio {
             });
             ui.menu_button("Tools", |ui| {
                 if ui.button("Manage Models…").clicked() {
-                    self.model_manager.open();
+                    self.model_manager.open(&self.endpoint);
+                    ui.close();
+                }
+                if ui.button("Society Manager…").clicked() {
+                    self.open_society_manager();
                     ui.close();
                 }
                 if ui.button("Manage Libraries…").clicked() {
@@ -1094,18 +1282,27 @@ impl Studio {
             ui.separator();
             if ui
                 .button("Models")
-                .on_hover_text("Search, import, load, and manage Ollama models")
+                .on_hover_text("Discover model servers and manage supported models")
                 .clicked()
             {
-                self.model_manager.open();
+                self.model_manager.open(&self.endpoint);
+            }
+            if ui
+                .button("Societies")
+                .on_hover_text("Create, compile, run and inspect agent societies")
+                .clicked()
+            {
+                self.open_society_manager();
             }
             ui.separator();
             if ui
                 .add_enabled(
-                    self.tabs[self.active].doc.is_camel(),
+                    self.tabs[self.active].doc.is_camel() || self.tabs[self.active].doc.is_json(),
                     egui::Button::new("Check"),
                 )
-                .on_hover_text(if !self.tabs[self.active].doc.is_camel() {
+                .on_hover_text(if self.tabs[self.active].doc.is_json() {
+                    "Validate JSON syntax and flow structure; compile societies in Society Manager"
+                } else if !self.tabs[self.active].doc.is_camel() {
                     "Non-Camel source is shown as text; Camel validation is unavailable"
                 } else {
                     "Validate workflow; never runs agents or records audio"
@@ -1122,8 +1319,13 @@ impl Studio {
                 && self.runner.is_none();
             if ui
                 .add_enabled(
-                    ready,
-                    egui::Button::new("Run workflow").fill(Color32::from_rgb(220, 231, 243)),
+                    ready || (tab.doc.is_flow() && self.runner.is_none()),
+                    egui::Button::new(if tab.doc.is_flow() {
+                        "Run society…"
+                    } else {
+                        "Run workflow"
+                    })
+                    .fill(Color32::from_rgb(220, 231, 243)),
                 )
                 .clicked()
             {
@@ -1186,7 +1388,7 @@ impl Studio {
             .show(ui, |ui| {
                 tree.show(ui, Path::new(""), selected, &mut open);
                 if self.files.is_empty() {
-                    ui.weak("No .camel or .py files found");
+                    ui.weak("No .camel, .py or .flow.json files found");
                 }
             });
         ui.separator();
@@ -1203,10 +1405,45 @@ impl Studio {
         }
     }
     fn inspector(&mut self, ui: &mut egui::Ui) {
+        if self.tabs[self.active].doc.is_flow() {
+            ui.strong("Society setup");
+            ui.weak("Flow JSON defines members, handoffs and verification. Run it with its Camel source in Society Manager.");
+            match society_manager::parse_flow(&self.tabs[self.active].doc.text) {
+                Ok(flow) => {
+                    ui.label(format!(
+                        "{} members · {} tasks",
+                        flow.members.len(),
+                        flow.tasks.len()
+                    ));
+                    ui.label(format!("Parallelism: {}", flow.parallelism));
+                    ui.weak("JSON structure valid; full graph validation requires compilation.");
+                }
+                Err(error) => {
+                    ui.colored_label(Color32::from_rgb(165, 55, 45), error);
+                }
+            }
+            if ui.button("Open Society Manager").clicked() {
+                self.open_society_manager();
+            }
+            return;
+        }
         ui.strong("Workflow setup");
         ui.label(RichText::new("Inputs and components").size(11.0).weak());
         ui.separator();
         egui::ScrollArea::vertical().id_salt("inspector").show(ui,|ui| {
+            let tab=&mut self.tabs[self.active];
+            let names:Vec<_>=tab.analysis.iter().filter(|d|d.kind=="workflow").map(|d|d.name.clone()).collect();
+            ui.strong("Workflow");
+            let mut selected=tab.workflow.clone();
+            egui::ComboBox::from_id_salt("workflow").width(ui.available_width()-12.0).selected_text(if selected.is_empty(){"No workflow"}else{&selected}).show_ui(ui,|ui|{for name in &names{ui.selectable_value(&mut selected,name.clone(),name);}});
+            if selected!=tab.workflow{tab.select_workflow(selected);}
+            ui.push_id((tab.id, tab.workflow.clone()), |ui| {
+                for (index, argument) in tab.arguments.iter_mut().enumerate() {
+                    ui.push_id(index, |ui| argument.show(ui));
+                }
+            });
+            if names.is_empty(){ui.weak("No runnable workflow is available.");}
+            ui.add_space(10.0);ui.separator();
             ui.strong("Run budgets");
             let elapsed_ms = if self.runner.is_some() {
                 self.run_started
@@ -1223,24 +1460,13 @@ impl Studio {
             ui.add(egui::ProgressBar::new(RunBudget::progress(elapsed_ms, self.run_budget.deadline_ms)).show_percentage());
             ui.add_space(8.0);
             ui.separator();
-            let available_models = self.model_manager.available_model_names();
-            let tab=&mut self.tabs[self.active];
-            let names:Vec<_>=tab.analysis.iter().filter(|d|d.kind=="workflow").map(|d|d.name.clone()).collect();
-            ui.strong("Workflow");
-            let mut selected=tab.workflow.clone();
-            egui::ComboBox::from_id_salt("workflow").width(ui.available_width()-12.0).selected_text(if selected.is_empty(){"No workflow"}else{&selected}).show_ui(ui,|ui|{for name in &names{ui.selectable_value(&mut selected,name.clone(),name);}});
-            if selected!=tab.workflow{tab.select_workflow(selected);}
-            for a in &mut tab.arguments {
-                ui.horizontal(|ui|{ui.label(&a.name);ui.weak(display_type(&a.ty));});
-                ui.checkbox(&mut a.use_default,"Use default input");
-                if !a.use_default {
-                    ui.add(egui::TextEdit::singleline(&mut a.text).desired_width(f32::INFINITY).hint_text(if a.ty=="string"{"Enter text"}else{"Enter a value"}));
-                }
-            }
-            if names.is_empty(){ui.weak("No runnable workflow is available.");}
-            ui.add_space(10.0);ui.separator();ui.strong("Model service");
+            ui.strong("Model service");
             ui.add(egui::TextEdit::singleline(&mut self.endpoint).desired_width(f32::INFINITY));
-            ui.label(RichText::new("Configured address; connection not tested.\nModels are chosen for each agent.").size(11.0).weak());
+            ui.label(RichText::new("Models are chosen for each agent. Discover models to check the server.").size(11.0).weak());
+            if ui.button("Discover models…").clicked() {
+                self.model_manager.open(&self.endpoint);
+            }
+            let available_models = self.model_manager.available_model_names(&self.endpoint);
             let agents: Vec<_> = tab.analysis.iter().filter(|d| d.kind == "agent").map(|d| (d.name.clone(), d.details.iter().find(|(key, _)| key == "model").map(|(_, value)| value.clone()).unwrap_or_default())).collect();
             if !agents.is_empty() {
                 ui.add_space(6.0);
@@ -1267,7 +1493,7 @@ impl Studio {
                         .hint_text("Custom model ID (optional)"));
                 }
                 if available_models.is_empty() {
-                    ui.weak("No installed Ollama models listed; enter any endpoint model ID above.");
+                    ui.weak("No models discovered for this server; discover models or enter an exact model ID above.");
                 }
             }
             for kind in ["agent","tool","policy","record"] {
@@ -1398,17 +1624,28 @@ impl Studio {
             });
         ui.separator();
         if !self.tabs[self.active].doc.is_camel() {
-            let source_kind = if self.tabs[self.active].doc.is_python() {
-                "Python"
+            if self.tabs[self.active].doc.is_flow() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.weak("Society flow JSON · validate structure with Ctrl+F5");
+                    if ui.button("Open Society Manager").clicked() {
+                        self.open_society_manager();
+                    }
+                });
             } else {
-                "Text/source"
-            };
-            ui.label(
-                RichText::new(format!(
-                    "{source_kind} file • view and edit only; Camel runs .camel files"
-                ))
-                .weak(),
-            );
+                let source_kind = if self.tabs[self.active].doc.is_python() {
+                    "Python"
+                } else if self.tabs[self.active].doc.is_json() {
+                    "JSON"
+                } else {
+                    "Text/source"
+                };
+                ui.label(
+                    RichText::new(format!(
+                        "{source_kind} file • view and edit only; Camel runs .camel files"
+                    ))
+                    .weak(),
+                );
+            }
             ui.separator();
         }
         if self.find_open {
@@ -1487,14 +1724,14 @@ impl Studio {
             }
         }
         let tab = &mut self.tabs[self.active];
-        let camel_source = tab.doc.is_camel();
+        let syntax_source = tab.doc.is_camel() || tab.doc.is_json();
         let (changed, cursor) = editor::show(
             ui,
             &mut tab.doc.text,
             egui::Id::new(("editor", tab.id)),
             tab.jump.take(),
             &editor_diagnostics,
-            camel_source,
+            syntax_source,
         );
         tab.cursor = cursor;
         if changed {
@@ -1537,10 +1774,14 @@ impl Studio {
                     }
                 }
                 ui.separator();
-                ui.checkbox(&mut self.society_enabled,"Run agent society (sealed task registry)");
+                ui.add_enabled_ui(self.managed_society_launch.is_none(), |ui| {
+                    ui.checkbox(&mut self.society_enabled,"Run agent society (sealed task registry)");
+                });
                 if self.society_enabled {
-                    ui.add(egui::TextEdit::singleline(&mut self.society_registry).hint_text("Compiled society registry JSON").desired_width(320.0));
-                    ui.add(egui::TextEdit::singleline(&mut self.society_database).hint_text("Private society SQLite path").desired_width(320.0));
+                    ui.add_enabled_ui(self.managed_society_launch.is_none(), |ui| {
+                        ui.add(egui::TextEdit::singleline(&mut self.society_registry).hint_text("Compiled society registry JSON").desired_width(320.0));
+                        ui.add(egui::TextEdit::singleline(&mut self.society_database).hint_text("Private society SQLite path").desired_width(320.0));
+                    });
                     ui.label("Registry defines all entries, arguments, permissions and artifact checks. Member jobs are durable; no automatic graph retry.");
                     ui.separator();
                 }
@@ -1596,8 +1837,10 @@ impl Studio {
                 self.approval_dialog = false;
                 self.approval_confirmed = true;
                 self.run();
+                self.clear_managed_society_mode();
             } else if cancel {
                 self.approval_dialog = false;
+                self.clear_managed_society_mode();
             }
         }
         let Some(pending) = self.pending else {
@@ -1661,6 +1904,314 @@ impl Studio {
             }
         }
     }
+    fn society_tab(&self, path: &Path) -> Option<usize> {
+        let path = canonical_path(path);
+        self.tabs
+            .iter()
+            .position(|tab| tab.doc.path.as_ref() == Some(&path))
+    }
+
+    fn ensure_society_tab(&mut self, path: &Path) -> Option<usize> {
+        if let Some(index) = self.society_tab(path) {
+            return Some(index);
+        }
+        if !path.is_file() {
+            return None;
+        }
+        let previous = self.active;
+        self.open(path);
+        self.active = previous;
+        self.society_tab(path)
+    }
+
+    fn open_society_manager(&mut self) {
+        let active = self.tabs[self.active].doc.path.clone();
+        if self.runner.is_none() && self.managed_society_launch.is_none() {
+            self.society_manager.open_for(active.as_deref());
+            self.open_society_files();
+        } else {
+            self.society_manager.open = true;
+        }
+    }
+
+    fn open_society_files(&mut self) {
+        if let Some(source) = self.society_manager.source.clone() {
+            self.ensure_society_tab(&source);
+        }
+        if let Some(flow) = self.society_manager.flow.clone() {
+            self.ensure_society_tab(&flow);
+        }
+    }
+
+    fn new_society_flow(&mut self) -> Result<(), String> {
+        let source = self
+            .society_manager
+            .source
+            .clone()
+            .ok_or("Select saved Camel source first.")?;
+        let path = society_manager::companion_flow(&source);
+        if path.exists() {
+            self.society_manager.set_flow(path.clone());
+            self.ensure_society_tab(&path);
+            self.society_manager.message = Some("Companion already exists; opened without overwriting. Edit it or explicitly replace its editor text with a template.".into());
+            return Ok(());
+        }
+        let declarations = self
+            .ensure_society_tab(&source)
+            .map(|index| self.tabs[index].analysis.clone())
+            .unwrap_or_default();
+        let text = if society_manager::matches_lesson(&declarations) {
+            society_manager::LESSON_FLOW.to_owned()
+        } else {
+            society_manager::starter_flow()
+        };
+        let mut document = Document::new(text);
+        document.save(&path)?;
+        self.society_manager.set_flow(canonical_path(&path));
+        self.open_society_files();
+        self.files = document::scripts(&self.root);
+        self.society_manager.message = Some("Companion flow created. Configure the tasks and publication contract, then save and compile.".into());
+        Ok(())
+    }
+
+    fn new_society_lesson(&mut self, folder: &Path) -> Result<(), String> {
+        let source = folder.join("release_society.camel");
+        let flow = society_manager::companion_flow(&source);
+        if source.exists() || flow.exists() {
+            return Err("Example files already exist in this folder. Select an empty folder or open the existing files; nothing was overwritten.".into());
+        }
+        let mut source_doc = Document::new(society_manager::LESSON_SOURCE.to_owned());
+        let mut flow_doc = Document::new(society_manager::LESSON_FLOW.to_owned());
+        source_doc.save(&source)?;
+        flow_doc.save(&flow).map_err(|error| {
+            format!("Source was created, but companion flow could not be saved: {error}")
+        })?;
+        self.society_manager.set_source(canonical_path(&source));
+        self.society_manager.set_flow(canonical_path(&flow));
+        self.open_society_files();
+        self.files = document::scripts(&self.root);
+        self.society_manager.message = Some("Lesson 7 example created. Select your model for the six agents and save, compile & run.".into());
+        Ok(())
+    }
+
+    fn compile_society(&mut self, launch: bool) -> Result<(), String> {
+        if self.runner.is_some() || self.approval_dialog || self.society_manager.busy() {
+            return Err("Finish the current run or approval first.".into());
+        }
+        let source = self
+            .society_manager
+            .source
+            .clone()
+            .ok_or("Select saved Camel source.")?;
+        let flow = self
+            .society_manager
+            .flow
+            .clone()
+            .ok_or("Select a society flow.")?;
+        let source_index = self
+            .ensure_society_tab(&source)
+            .ok_or("Open or save the Camel source first.")?;
+        let flow_index = self
+            .ensure_society_tab(&flow)
+            .ok_or("Create or open the companion flow first.")?;
+        if !self.tabs[source_index].doc.is_camel() || !self.tabs[flow_index].doc.is_flow() {
+            return Err("Select a .camel source and a .flow.json file.".into());
+        }
+        society_manager::parse_flow(&self.tabs[flow_index].doc.text)?;
+        if self.tabs.iter().enumerate().any(|(index, tab)| {
+            index != source_index
+                && index != flow_index
+                && tab.doc.path.is_some()
+                && tab.doc.dirty()
+        }) {
+            return Err("Save other edited files first, especially imported Camel modules.".into());
+        }
+        for index in [source_index, flow_index] {
+            if self.tabs[index].doc.dirty() && !self.save(index, false) {
+                return Err("Could not save the selected file; edits remain in the editor.".into());
+            }
+            if !self.tabs[index].doc.unchanged_on_disk() {
+                return Err(
+                    "A selected file changed outside Studio. Reopen it before compiling.".into(),
+                );
+            }
+        }
+        self.society_manager.compile(
+            self.tabs[source_index]
+                .doc
+                .path
+                .clone()
+                .ok_or("Missing source path")?,
+            self.tabs[flow_index]
+                .doc
+                .path
+                .clone()
+                .ok_or("Missing flow path")?,
+            self.tabs[source_index].doc.text.clone(),
+            self.tabs[flow_index].doc.text.clone(),
+            launch,
+        );
+        Ok(())
+    }
+
+    fn prepare_managed_society_run(&mut self, receipt: CompileReceipt) -> Result<(), String> {
+        if self.runner.is_some() || self.approval_dialog || self.pending.is_some() {
+            return Err(
+                "Another run or dialog is active. Compile and run again after closing it.".into(),
+            );
+        }
+        let source = self
+            .society_tab(&receipt.source)
+            .ok_or("Selected Camel source was closed.")?;
+        let flow = self
+            .society_tab(&receipt.flow)
+            .ok_or("Selected flow was closed.")?;
+        if self.tabs[source].doc.text != receipt.source_text
+            || self.tabs[flow].doc.text != receipt.flow_text
+            || self.society_manager.source.as_ref() != Some(&receipt.source)
+            || self.society_manager.flow.as_ref() != Some(&receipt.flow)
+            || self.society_manager.database_path()? != receipt.database
+        {
+            return Err(
+                "Source, flow or database selection changed during compilation. Compile again."
+                    .into(),
+            );
+        }
+        receipt.check_files()?;
+        self.active = source;
+        self.society_enabled = true;
+        self.society_registry = receipt.registry.to_string_lossy().into_owned();
+        self.society_database = receipt.database.to_string_lossy().into_owned();
+        // The manager's explicit run action selects society execution, which
+        // cannot combine with standalone durable or legacy replay modes.
+        self.durable_enabled = false;
+        self.checkpoint_path.clear();
+        self.resume_checkpoint = false;
+        self.cassette_path.clear();
+        self.replay_cassette = false;
+        self.evaluation_report_path.clear();
+        self.approval_confirmed = false;
+        self.managed_society_launch = Some(receipt);
+        self.society_manager.follow_new_run();
+        self.run();
+        Ok(())
+    }
+
+    fn clear_managed_society_mode(&mut self) {
+        if self.managed_society_launch.take().is_some() {
+            self.society_enabled = false;
+            self.society_registry.clear();
+            self.society_database.clear();
+        }
+    }
+
+    fn draw_society_manager(&mut self, ctx: &egui::Context) {
+        if !self.society_manager.open && !self.society_manager.busy() {
+            return;
+        }
+        let source_index = self
+            .society_manager
+            .source
+            .as_deref()
+            .and_then(|path| self.society_tab(path));
+        let flow_index = self
+            .society_manager
+            .flow
+            .as_deref()
+            .and_then(|path| self.society_tab(path));
+        let declarations = source_index
+            .map(|index| self.tabs[index].analysis.clone())
+            .unwrap_or_default();
+        let mut models = source_index
+            .map(|index| self.tabs[index].agent_models.clone())
+            .unwrap_or_default();
+        let available = self.model_manager.available_model_names(&self.endpoint);
+        let before = flow_index.map(|index| self.tabs[index].doc.text.clone());
+        let action = self.society_manager.show(
+            ctx,
+            &self.root,
+            flow_index.map(|index| &mut self.tabs[index].doc),
+            &declarations,
+            &mut models,
+            &available,
+            &mut self.endpoint,
+            self.runner.is_some() || self.approval_dialog,
+        );
+        if let Some(index) = source_index {
+            self.tabs[index].agent_models = models;
+        }
+        if let Some(index) = flow_index {
+            if before.as_deref() != Some(self.tabs[index].doc.text.as_str()) {
+                self.tabs[index].invalidate_analysis();
+                self.tabs[index].revision += 1;
+                self.tabs[index].changed = Instant::now();
+            }
+        }
+        let result = match action {
+            Some(ManagerAction::ChooseSource) => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_directory(&self.root)
+                    .add_filter("Camel source", &["camel"])
+                    .pick_file()
+                {
+                    self.society_manager.set_source(canonical_path(&path));
+                    self.open_society_files();
+                }
+                Ok(())
+            }
+            Some(ManagerAction::ChooseFlow) => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_directory(&self.root)
+                    .add_filter("Flow JSON", &["json"])
+                    .pick_file()
+                {
+                    if society_manager::is_flow(&path) {
+                        self.society_manager.set_flow(canonical_path(&path));
+                        self.open_society_files();
+                        Ok(())
+                    } else {
+                        Err("Choose a .flow.json definition, not a compiled registry or arbitrary JSON.".into())
+                    }
+                } else {
+                    Ok(())
+                }
+            }
+            Some(ManagerAction::OpenFiles) => {
+                self.open_society_files();
+                Ok(())
+            }
+            Some(ManagerAction::NewFlow) => self.new_society_flow(),
+            Some(ManagerAction::NewLesson) => {
+                if let Some(folder) = rfd::FileDialog::new()
+                    .set_directory(&self.root)
+                    .pick_folder()
+                {
+                    self.new_society_lesson(&folder)
+                } else {
+                    Ok(())
+                }
+            }
+            Some(ManagerAction::Models) => {
+                self.model_manager.open(&self.endpoint);
+                Ok(())
+            }
+            Some(ManagerAction::Compile { launch }) => self.compile_society(launch),
+            Some(ManagerAction::Stop) => {
+                self.action(Action::Stop, ctx);
+                Ok(())
+            }
+            None => Ok(()),
+        };
+        if let Err(error) = result {
+            self.society_manager.message = Some(error);
+        }
+        if let Some(receipt) = self.society_manager.take_launch() {
+            if let Err(error) = self.prepare_managed_society_run(receipt) {
+                self.society_manager.message = Some(error);
+            }
+        }
+    }
+
     pub fn draw(&mut self, ctx: &egui::Context) {
         self.poll();
         self.analyze(false);
@@ -1717,8 +2268,9 @@ impl Studio {
         self.model_manager.show(ctx);
         if let Some(endpoint) = self.model_manager.take_endpoint_for_runs() {
             self.endpoint = endpoint;
-            self.notice = Some("Ollama is selected for the next workflow run.".into());
+            self.notice = Some("Model server selected for the next workflow run.".into());
         }
+        self.draw_society_manager(ctx);
         let tab = &self.tabs[self.active];
         let workflow_title = tab
             .doc
@@ -2020,8 +2572,127 @@ mod tests {
         tab.analysis = p.declarations();
         tab.select_workflow("Main".into());
         assert!(tab.raw_arguments().unwrap().is_empty());
-        tab.arguments[0].use_default = false;
-        tab.arguments[0].text = "9".into();
+        assert_eq!(tab.arguments[0].text, "3");
+        tab.arguments[0].set_override("9".into());
         assert_eq!(tab.raw_arguments().unwrap(), vec!["9"]);
+        tab.arguments[0].reset();
+        assert_eq!(tab.arguments[0].text, "3");
+        assert!(tab.raw_arguments().unwrap().is_empty());
+    }
+
+    fn arguments_for(source: &str) -> Tab {
+        let program = CompiledProgram::from_source("test.camel", source).unwrap();
+        let mut tab = Tab::new(1, Document::new(String::new()));
+        tab.analysis = program.declarations();
+        tab.select_workflow("Main".into());
+        tab
+    }
+
+    #[test]
+    fn editing_later_input_preserves_earlier_literal_default() {
+        let mut tab = arguments_for(
+            "workflow int Main(int checks = 100, int failures = 10) { return checks - failures; }",
+        );
+        assert_eq!(tab.arguments[0].text, "100");
+        assert_eq!(tab.arguments[1].text, "10");
+        tab.arguments[1].set_override("25".into());
+        assert_eq!(tab.raw_arguments().unwrap(), vec!["100", "25"]);
+        tab.arguments[1].step_integer(1);
+        assert_eq!(tab.raw_arguments().unwrap(), vec!["100", "26"]);
+        tab.arguments[1].reset();
+        assert_eq!(tab.arguments[1].text, "10");
+        assert!(tab.raw_arguments().unwrap().is_empty());
+    }
+
+    #[test]
+    fn integer_steps_preserve_exact_values_and_reject_overflow() {
+        let mut tab = arguments_for("workflow int Main(int n = 3) { return n; }");
+        let argument = &mut tab.arguments[0];
+        argument.step_integer(-1);
+        assert_eq!(argument.text, "2");
+        assert!(!argument.use_default);
+        argument.set_override(i64::MAX.to_string());
+        argument.step_integer(1);
+        assert_eq!(argument.text, i64::MAX.to_string());
+        argument.step_integer(-1);
+        assert_eq!(argument.text, (i64::MAX - 1).to_string());
+        argument.set_override(i64::MIN.to_string());
+        argument.step_integer(-1);
+        assert_eq!(argument.text, i64::MIN.to_string());
+        argument.set_override("not an integer".into());
+        argument.step_integer(1);
+        assert_eq!(argument.text, "not an integer");
+    }
+
+    #[test]
+    fn boolean_and_string_inputs_keep_their_actual_defaults() {
+        let mut tab = arguments_for(
+            r#"workflow bool Main(bool accepted = false, string label = "release") { return accepted; }"#,
+        );
+        assert_eq!(tab.arguments[0].text, "false");
+        assert_eq!(tab.arguments[1].text, "release");
+        tab.arguments[0].set_override("true".into());
+        tab.arguments[1].set_override(String::new());
+        assert_eq!(tab.raw_arguments().unwrap(), vec!["true", ""]);
+        tab.arguments[0].reset();
+        assert_eq!(tab.raw_arguments().unwrap(), vec!["false", ""]);
+        tab.arguments[1].reset();
+        assert!(tab.raw_arguments().unwrap().is_empty());
+    }
+
+    #[test]
+    fn computed_defaults_are_not_evaluated_by_studio() {
+        let mut tab = arguments_for(
+            "int Initial() { return 10; } workflow int Main(int count = Initial(), int failures = 0) { return count - failures; }",
+        );
+        assert!(tab.arguments[0].text.is_empty());
+        assert!(tab.raw_arguments().unwrap().is_empty());
+        tab.arguments[1].set_override("5".into());
+        assert!(tab.raw_arguments().unwrap_err().contains("count"));
+        tab.arguments[0].set_override("10".into());
+        assert_eq!(tab.raw_arguments().unwrap(), vec!["10", "5"]);
+        tab.arguments[0].reset();
+        tab.arguments[1].reset();
+        assert!(tab.raw_arguments().unwrap().is_empty());
+    }
+
+    #[test]
+    fn reanalysis_updates_defaults_but_keeps_custom_values() {
+        let mut tab = arguments_for(
+            "workflow int Main(int checks = 100, int failures = 10) { return checks - failures; }",
+        );
+        tab.arguments[1].set_override("25".into());
+        tab.analysis = CompiledProgram::from_source(
+            "test.camel",
+            "workflow int Main(int checks = 200, int failures = 20) { return checks - failures; }",
+        )
+        .unwrap()
+        .declarations();
+        tab.select_workflow("Main".into());
+        assert_eq!(tab.arguments[0].text, "200");
+        assert_eq!(tab.raw_arguments().unwrap(), vec!["200", "25"]);
+        tab.arguments[1].reset();
+        assert_eq!(tab.arguments[1].text, "20");
+        assert!(tab.raw_arguments().unwrap().is_empty());
+        tab.analysis = CompiledProgram::from_source(
+            "test.camel",
+            "workflow int Main(int checks) { return checks; }",
+        )
+        .unwrap()
+        .declarations();
+        tab.select_workflow("Main".into());
+        assert!(!tab.arguments[0].use_default);
+        assert!(tab.arguments[0].text.is_empty());
+    }
+
+    #[test]
+    fn switching_workflows_does_not_carry_unrelated_input_overrides() {
+        let mut tab = arguments_for(
+            "workflow int Main(int n = 3) { return n; } workflow int Other(int n = 7) { return n; }",
+        );
+        tab.arguments[0].set_override("9".into());
+        tab.select_workflow("Other".into());
+        assert_eq!(tab.arguments[0].text, "7");
+        assert!(tab.raw_arguments().unwrap().is_empty());
     }
 }

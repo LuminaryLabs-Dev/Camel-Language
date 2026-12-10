@@ -102,6 +102,8 @@ macro_rules! identity {
 identity!(RunId, "run_v1_");
 identity!(JobId, "job_v1_");
 identity!(SocietyId, "society_v1_");
+identity!(ProjectId, "project_v1_");
+identity!(ProjectPassId, "pass_v1_");
 identity!(TaskId, "task_v1_");
 identity!(AgentId, "agent_v1_");
 identity!(ScopeId, "scope_v1_");

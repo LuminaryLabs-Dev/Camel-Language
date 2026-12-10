@@ -8,13 +8,15 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 7;
 const APPLICATION_ID: i64 = 0x43414d4c;
 const V1: &str = include_str!("schema/001.sql");
 const V2: &str = include_str!("schema/002.sql");
 const V3: &str = include_str!("schema/003.sql");
 const V4: &str = include_str!("schema/004.sql");
 const V5: &str = include_str!("schema/005.sql");
+const V6: &str = include_str!("schema/006.sql");
+const V7: &str = include_str!("schema/007.sql");
 pub const MAX_PAGE: u32 = 1000;
 pub const MAX_ARTIFACT_BYTES: usize = 1024 * 1024;
 
@@ -127,6 +129,35 @@ impl Store {
         connection
             .pragma_update(None, "synchronous", "FULL")
             .map_err(db)?;
+        Ok(Self {
+            connection: Arc::new(Mutex::new(connection)),
+        })
+    }
+
+    /// Inspect an existing current-schema journal without creating files,
+    /// migrating schemas or acquiring write transactions. The connection
+    /// cannot execute mutations, even if a caller uses a write API.
+    pub fn open_inspection(path: impl AsRef<Path>) -> KernelResult<Self> {
+        let path = path.as_ref();
+        if !path.is_file() {
+            return Err(KernelError::new(
+                ErrorClass::NotFound,
+                "existing Camel database is required for inspection",
+            ));
+        }
+        let connection =
+            Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(db)?;
+        connection
+            .busy_timeout(Duration::from_secs(2))
+            .map_err(db)?;
+        let (id, version) = schema_identity(&connection)?;
+        if id != APPLICATION_ID || version != SCHEMA_VERSION {
+            return Err(KernelError::new(
+                ErrorClass::IncompatibleSchema,
+                "inspection requires an existing current-schema Camel database",
+            ));
+        }
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
         })
@@ -501,6 +532,14 @@ fn migrate(conn: &mut Connection) -> KernelResult<()> {
         tx.execute_batch(V5).map_err(db)?;
         tx.pragma_update(None, "user_version", 5).map_err(db)?;
     }
+    if version < 6 {
+        tx.execute_batch(V6).map_err(db)?;
+        tx.pragma_update(None, "user_version", 6).map_err(db)?;
+    }
+    if version < 7 {
+        tx.execute_batch(V7).map_err(db)?;
+        tx.pragma_update(None, "user_version", 7).map_err(db)?;
+    }
     tx.commit().map_err(db)
 }
 
@@ -717,6 +756,10 @@ fn snapshot(conn: &Connection, destination: &Path) -> KernelResult<()> {
             copy.execute("UPDATE society_meta SET dispatch_enabled=0 WHERE id=1", [])
                 .map_err(db)?;
         }
+        if schema_identity(&copy)?.1 >= 6 {
+            copy.execute("UPDATE project_meta SET dispatch_enabled=0 WHERE id=1", [])
+                .map_err(db)?;
+        }
         integrity(&copy)?;
     }
     std::fs::OpenOptions::new()
@@ -797,5 +840,24 @@ mod tests {
             schema_identity(&store.lock().unwrap()).unwrap().1,
             SCHEMA_VERSION
         );
+    }
+}
+
+#[cfg(test)]
+mod inspection_tests {
+    use super::*;
+
+    #[test]
+    fn inspection_never_creates_or_mutates_a_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite");
+        assert!(Store::open_inspection(&path).is_err());
+        assert!(!path.exists());
+        let writer = Store::open(&path).unwrap();
+        let run = writer.create_run().unwrap();
+        let reader = Store::open_inspection(&path).unwrap();
+        assert_eq!(reader.inspect(&run.id).unwrap().id, run.id);
+        assert!(reader.create_run().is_err());
+        assert_eq!(writer.list(100).unwrap().len(), 1);
     }
 }

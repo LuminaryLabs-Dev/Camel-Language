@@ -315,7 +315,14 @@ fn read_json<T: serde::de::DeserializeOwned>(path: impl AsRef<Path>) -> KernelRe
     if bytes.len() > MAX_FLOW_BYTES + 4096 {
         return Err(invalid("society definition exceeds bounded registry size"));
     }
-    serde_json::from_slice(&bytes).map_err(|e| invalid(format!("invalid society JSON: {e}")))
+    // Windows editors may save UTF-8 with a BOM. Accept only UTF-8 JSON,
+    // retaining serde's exact line/column diagnostics for malformed content.
+    let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
+    serde_json::from_slice(bytes).map_err(|e| {
+        invalid(format!(
+            "invalid society JSON: {e}. Expected a JSON flow or registry, not Camel source."
+        ))
+    })
 }
 fn validate_flow(program: &CompiledProgram, flow: &Flow) -> KernelResult<()> {
     if flow.version != VERSION
@@ -824,6 +831,12 @@ impl SocietyStore {
             store: Store::open(path)?,
         })
     }
+    pub fn open_inspection(path: impl AsRef<Path>) -> KernelResult<Self> {
+        Ok(Self {
+            store: Store::open_inspection(path)?,
+        })
+    }
+
     pub fn from_store(store: Store) -> Self {
         Self { store }
     }
@@ -845,17 +858,30 @@ impl SocietyStore {
         }
     }
     fn start(&self, registry: &Registry) -> KernelResult<SocietyId> {
-        self.store.write(|tx|{
-            Self::enabled(tx)?;
-            let id=SocietyId::from_hex(&random_hex(tx)?)?;
-            tx.execute("INSERT INTO society_runs(id,registry_id,registry_json,status,created_ms) VALUES(?1,?2,?3,'running',?4)",params![id.as_str(),registry.id,json(registry)?,now_ms()]).map_err(db)?;
-            journal(tx,&id,&Action::Start{registry_id:registry.id.clone()})?;
-            Ok(id)
-        })
+        self.store.write(|tx| Self::start_in(tx, registry))
+    }
+    fn start_in(tx: &Transaction<'_>, registry: &Registry) -> KernelResult<SocietyId> {
+        Self::enabled(tx)?;
+        let id = SocietyId::from_hex(&random_hex(tx)?)?;
+        tx.execute(
+            "INSERT INTO society_runs(id,registry_id,registry_json,status,created_ms)
+             VALUES(?1,?2,?3,'running',?4)",
+            params![id.as_str(), registry.id, json(registry)?, now_ms()],
+        )
+        .map_err(db)?;
+        journal(
+            tx,
+            &id,
+            &Action::Start {
+                registry_id: registry.id.clone(),
+            },
+        )?;
+        Ok(id)
     }
     fn dispatch(&self, id: &SocietyId, task: &Task, ordinal: u32, job: &JobId) -> KernelResult<()> {
         self.store.write(|tx| {
             Self::enabled(tx)?;
+            super::project_progress::ensure_dispatch(tx, id)?;
             tx.execute(
                 "INSERT INTO society_attempts VALUES(?1,?2,?3,?4)",
                 params![id.as_str(), task.id, ordinal, job.as_str()],
@@ -1210,6 +1236,32 @@ impl SocietyRunner {
         let id = self.store.start(&self.registry)?;
         self.run_started(id)
     }
+    /// Run exactly one claimed project pass. A second invocation cannot reuse
+    /// the same pass, even if the first execution has crashed.
+    pub fn run_project(
+        mut self,
+        project: &ProjectId,
+        pass: &ProjectPassId,
+    ) -> KernelResult<super::project_progress::ProjectRun> {
+        use super::{project::ProjectStore, project_progress};
+        self.validate()?;
+        let projects = ProjectStore::from_store(self.store.store.clone());
+        let prepared = projects.prepare(project, pass, &self.program, &self.registry)?;
+        self.registry = prepared.registry.clone();
+        self.validate()?;
+        let id = self.store.store.write(|tx| {
+            let id = SocietyStore::start_in(tx, &self.registry)?;
+            project_progress::bind(tx, project, pass, &id, &prepared)?;
+            Ok(id)
+        })?;
+        let report = self.run_started(id)?;
+        if report.status != SocietyStatus::Accepted {
+            return Ok(project_progress::ProjectRun::RecoveryRequired {
+                society_id: report.id,
+            });
+        }
+        projects.finish_progress(project, pass, &report.id, &self.program, &prepared)
+    }
     fn run_started(&self, id: SocietyId) -> KernelResult<Report> {
         let flow = &self.registry.flow;
         let deadline = Instant::now() + Duration::from_millis(flow.wall_timeout_ms);
@@ -1535,5 +1587,23 @@ impl SocietyRunner {
             report,
             value: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod flow_json_tests {
+    use super::*;
+
+    #[test]
+    fn utf8_bom_is_accepted_but_camel_template_is_not_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("society.flow.json");
+        std::fs::write(&path, b"\xef\xbb\xbf{\"value\":42}").unwrap();
+        let result: Json = read_json(&path).unwrap();
+        assert_eq!(result["value"], 42);
+        std::fs::write(&path, "// Camel workflow").unwrap();
+        let error = read_json::<Json>(&path).unwrap_err().to_string();
+        assert!(error.contains("line 1 column 1"));
+        assert!(error.contains("not Camel source"));
     }
 }
