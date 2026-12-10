@@ -1196,7 +1196,7 @@ impl Studio {
             });
             ui.menu_button("Tools", |ui| {
                 if ui.button("Manage Models…").clicked() {
-                    self.model_manager.open();
+                    self.model_manager.open(&self.endpoint);
                     ui.close();
                 }
                 if ui.button("Manage Libraries…").clicked() {
@@ -1228,10 +1228,10 @@ impl Studio {
             ui.separator();
             if ui
                 .button("Models")
-                .on_hover_text("Search, import, load, and manage Ollama models")
+                .on_hover_text("Discover model servers and manage supported models")
                 .clicked()
             {
-                self.model_manager.open();
+                self.model_manager.open(&self.endpoint);
             }
             ui.separator();
             if ui
@@ -1341,7 +1341,6 @@ impl Studio {
         ui.label(RichText::new("Inputs and components").size(11.0).weak());
         ui.separator();
         egui::ScrollArea::vertical().id_salt("inspector").show(ui,|ui| {
-            let available_models = self.model_manager.available_model_names();
             let tab=&mut self.tabs[self.active];
             let names:Vec<_>=tab.analysis.iter().filter(|d|d.kind=="workflow").map(|d|d.name.clone()).collect();
             ui.strong("Workflow");
@@ -1373,7 +1372,11 @@ impl Studio {
             ui.separator();
             ui.strong("Model service");
             ui.add(egui::TextEdit::singleline(&mut self.endpoint).desired_width(f32::INFINITY));
-            ui.label(RichText::new("Configured address; connection not tested.\nModels are chosen for each agent.").size(11.0).weak());
+            ui.label(RichText::new("Models are chosen for each agent. Discover models to check the server.").size(11.0).weak());
+            if ui.button("Discover models…").clicked() {
+                self.model_manager.open(&self.endpoint);
+            }
+            let available_models = self.model_manager.available_model_names(&self.endpoint);
             let agents: Vec<_> = tab.analysis.iter().filter(|d| d.kind == "agent").map(|d| (d.name.clone(), d.details.iter().find(|(key, _)| key == "model").map(|(_, value)| value.clone()).unwrap_or_default())).collect();
             if !agents.is_empty() {
                 ui.add_space(6.0);
@@ -1400,7 +1403,7 @@ impl Studio {
                         .hint_text("Custom model ID (optional)"));
                 }
                 if available_models.is_empty() {
-                    ui.weak("No installed Ollama models listed; enter any endpoint model ID above.");
+                    ui.weak("No models discovered for this server; discover models or enter an exact model ID above.");
                 }
             }
             for kind in ["agent","tool","policy","record"] {
