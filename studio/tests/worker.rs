@@ -375,7 +375,7 @@ fn studio_worker_uses_scoped_memory_without_owner_authority() {
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     assert!(messages.iter().any(
-        |m| matches!(m,Message::Result{value} if value[0]["record"]["id"]==record.id.as_str())
+        |m| matches!(m,Message::Result{value} if value[0]["memory"]["id"]==record.id.as_str())
     ));
     assert!(!invoke(&owner.token, r#"["memory-read"]"#).status.success());
     assert!(!invoke(&worker.token, "[]").status.success());

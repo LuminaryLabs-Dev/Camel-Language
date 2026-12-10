@@ -284,6 +284,7 @@ impl RecallQuery {
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct MemoryHit {
+    #[serde(rename = "memory")]
     pub record: MemoryRecord,
     pub matched_terms: u32,
 }

@@ -436,7 +436,7 @@ fn scope_record_and_byte_quotas_and_state_limits_are_transactional() {
 const PROGRAM: &str = r#"
 record MemoryDraft { string kind; string text; any ttl_ms; string[] links; }
 record MemoryRecord { string id; string scope_id; string agent_id; string kind; string text; object provenance; string verification; any attestation; int created_ms; any expires_ms; }
-record MemoryHit { MemoryRecord record; int matched_terms; }
+record MemoryHit { MemoryRecord memory; int matched_terms; }
 tool MemoryRecord ProposeMemory(MemoryDraft draft) { handler = "memory.propose"; }
 tool MemoryHit[] RecallMemory(string query, bool verifiedOnly = true, int limit = 8, int contextBudget = 4096) { handler = "memory.recall"; }
 policy RecallPolicy { allowTools = [RecallMemory]; maxToolCalls = 2; allowMemoryRead = true; }
@@ -487,7 +487,7 @@ impl ModelProvider for FixtureProvider {
                 .ok_or("missing context")?;
             let data = prefix.split("\n\nCurrent request:").next().unwrap();
             let context: Json = serde_json::from_str(data).map_err(|e| e.to_string())?;
-            let id = context["memories"][0]["record"]["id"]
+            let id = context["memories"][0]["memory"]["id"]
                 .as_str()
                 .ok_or("missing citation")?;
             Ok(
@@ -720,7 +720,7 @@ fn cli_scoped_provision_and_recall_use_tokens_only_in_environment() {
     );
     assert_eq!(result["verification"], "proposed");
     let recalled = invoke(&["recall", id, "checksum"], Some(worker_token));
-    assert_eq!(recalled[0]["record"]["id"], result["id"]);
+    assert_eq!(recalled[0]["memory"]["id"], result["id"]);
     assert!(!serde_json::to_string(&recalled)
         .unwrap()
         .contains(worker_token));

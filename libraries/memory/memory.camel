@@ -21,7 +21,7 @@ record MemoryRecord {
     any expires_ms;
 }
 record MemoryHit {
-    MemoryRecord record;
+    MemoryRecord memory;
     int matched_terms;
 }
 record MemoryAgentState {
