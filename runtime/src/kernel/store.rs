@@ -106,8 +106,10 @@ impl Store {
             }
         }
         let mut connection = Connection::open(path).map_err(db)?;
+        // FULL-sync writes on Windows can queue behind many independent writers.
+        // Bound the SQLite lock wait without retrying a transaction or weakening fences.
         connection
-            .busy_timeout(Duration::from_secs(5))
+            .busy_timeout(Duration::from_secs(30))
             .map_err(db)?;
         connection
             .pragma_update(None, "foreign_keys", true)
@@ -732,6 +734,31 @@ fn snapshot(conn: &Connection, destination: &Path) -> KernelResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writer_waits_past_previous_busy_timeout_without_replaying_event() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("contended.sqlite");
+        let writer = Store::open(&path).unwrap();
+        let id = writer.create_run().unwrap().id;
+        writer.transition(&id, RunState::Running, None).unwrap();
+        let mut blocker = Connection::open(&path).unwrap();
+        let transaction = blocker
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        let (started, ready) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            started.send(()).unwrap();
+            writer.observe(&id, Observation::Data(EventData::LogRedacted))
+        });
+        ready.recv().unwrap();
+        std::thread::sleep(Duration::from_secs(6));
+        transaction.commit().unwrap();
+        let event = worker.join().unwrap().unwrap();
+        assert_eq!(event.sequence, 3);
+        let reopened = Store::open(&path).unwrap();
+        assert_eq!(reopened.inspect(&event.run_id).unwrap().last_sequence, 3);
+    }
 
     #[test]
     fn earlier_schema_migrates_without_losing_records() {
