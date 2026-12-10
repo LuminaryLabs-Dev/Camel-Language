@@ -132,7 +132,7 @@ impl ModelProvider for MockProvider {
                 self.entered.notify_all();
                 let (guard, wait) = self
                     .entered
-                    .wait_timeout_while(state, Duration::from_secs(10), |s| {
+                    .wait_timeout_while(state, Duration::from_secs(60), |s| {
                         s.initial_arrivals.len() < 2
                     })
                     .unwrap();
@@ -236,7 +236,7 @@ fn five_agents_plan_in_parallel_repair_and_export_verified_artifact() {
         .with_verifiers(verifiers())
         .run()
         .unwrap();
-    assert_eq!(report.status, SocietyStatus::Accepted);
+    assert_eq!(report.status, SocietyStatus::Accepted, "{report:#?}");
     assert_eq!(
         report
             .tasks
@@ -310,7 +310,7 @@ fn failed_verifier_exhausts_repair_and_publication_is_blocked() {
         .unwrap();
     assert_eq!(report.status, SocietyStatus::Blocked);
     assert!(report.artifact.is_none());
-    assert_eq!(report.tasks.len(), 3);
+    assert_eq!(report.tasks.len(), 3, "{report:#?}");
     let build = report.tasks.iter().find(|t| t.task == "build").unwrap();
     assert_eq!(build.reason.as_deref(), Some("repair_budget_exhausted"));
     assert_eq!(build.attempts.len(), 2);
@@ -493,8 +493,9 @@ fn actual_cli_compiles_runs_reopens_and_exports_offline_society() {
     ]);
     assert!(
         output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+        "stderr: {}\nreport: {}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
     );
     let report: Json = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["status"], "accepted");

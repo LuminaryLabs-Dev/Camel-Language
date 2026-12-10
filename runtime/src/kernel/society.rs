@@ -726,6 +726,8 @@ pub struct Attempt {
     pub ordinal: u32,
     pub job_id: JobId,
     pub status: JobStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_class: Option<ErrorClass>,
     pub value_digest: Option<String>,
     pub verification: Vec<VerificationReceipt>,
 }
@@ -736,6 +738,8 @@ pub struct TaskReport {
     pub role: Role,
     pub accepted: bool,
     pub attempts: Vec<Attempt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_class: Option<ErrorClass>,
     pub reason: Option<String>,
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1279,13 +1283,14 @@ impl SocietyRunner {
             });
             for (task, outcome) in ready.into_iter().zip(outcomes) {
                 let member = flow.members.iter().find(|m| m.id == task.member).unwrap();
-                let outcome = outcome.unwrap_or_else(|_| Completed {
+                let outcome = outcome.unwrap_or_else(|error| Completed {
                     report: TaskReport {
                         task: task.id.clone(),
                         member: member.id.clone(),
                         role: member.role,
                         accepted: false,
                         attempts: vec![],
+                        failure_class: Some(error.class),
                         reason: Some("worker_or_persistence_failure".into()),
                     },
                     value: None,
@@ -1393,6 +1398,7 @@ impl SocietyRunner {
             role: member.role,
             accepted: false,
             attempts: vec![],
+            failure_class: None,
             reason: None,
         };
         let jobs = DurableStore::from_store(self.store.store.clone());
@@ -1401,6 +1407,11 @@ impl SocietyRunner {
         for ordinal in 1..=task.max_repairs + 1 {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if self.host.cancellation.is_cancelled() || remaining < Duration::from_millis(100) {
+                report.failure_class = Some(if self.host.cancellation.is_cancelled() {
+                    ErrorClass::Cancelled
+                } else {
+                    ErrorClass::Deadline
+                });
                 report.reason = Some("cancelled_or_deadline".into());
                 break;
             }
@@ -1433,10 +1444,15 @@ impl SocietyRunner {
             let execution = engine.run_durable(&jobs, &job, entry, values, policy, None);
             let state = jobs.inspect(&job)?.status;
             if execution.is_err() || state != JobStatus::Succeeded {
+                let class = execution
+                    .err()
+                    .map_or(ErrorClass::Execution, |error| error.class);
+                report.failure_class = Some(class);
                 report.attempts.push(Attempt {
                     ordinal,
                     job_id: job,
                     status: state,
+                    failure_class: Some(class),
                     value_digest: None,
                     verification: vec![],
                 });
@@ -1482,6 +1498,7 @@ impl SocietyRunner {
                 ordinal,
                 job_id: job,
                 status: state,
+                failure_class: None,
                 value_digest: Some(value_digest),
                 verification,
             });
