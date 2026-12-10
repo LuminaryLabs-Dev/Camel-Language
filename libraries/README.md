@@ -52,3 +52,7 @@ workflow string Main() {
 ```
 
 `check` and execution resolve installed libraries offline. `update` reads the latest catalog from GitHub by default; use `--catalog <path-or-url>` for offline catalog snapshots. `lock` resolves exact versions and writes deterministic dependency-first package metadata to `camel.lock`; `verify-lock` validates it without network access; `install-locked` installs pinned sources and verifies their checksums. Lock installation processes packages in dependency order, but multiple downloads are not a single transaction: a failure can leave earlier packages installed, and rerunning is safe. Imported declarations share global names with the calling program, so contributors should avoid common or conflicting declaration names. Namespaces are not implemented.
+
+## Bundled R03 memory source library
+
+[`memory/memory.camel`](memory/memory.camel) is an ordinary Camel 0.2 local import, included in source and native distribution. It intentionally does not change the immutable published catalog or existing `Camel.lock`. Use a relative import such as the one in [`persistent_build.camel`](../Camel/examples/persistent_build.camel). Runtime binding and approvals are required; provisioning, verification, grant revocation and deletion remain owner operations. See the [R03 guide](../docs/production/R03-persistent-intelligence.md).

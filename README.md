@@ -1,8 +1,12 @@
-# Camel — v.0.4.0-alpha.2 development candidate
+# Camel — v.0.4.0 development candidate
 
-Camel is a programming language for agentic workflows. The development candidate targets **v.0.4.0-alpha.2**, with language edition **0.2** unchanged. The [0.3.1 stabilization baseline](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48130801077) is certified; the new [R01 intelligence kernel](docs/production/R01-intelligence-kernel.md) is an opt-in development feature, not a certified release.
+Camel is a programming language for agentic workflows. The development candidate targets **v.0.4.0**, with language edition **0.2** unchanged. The [0.3.1 stabilization baseline](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48130801077) is certified; the new [R01 intelligence kernel](docs/production/R01-intelligence-kernel.md) is an opt-in development feature, not a certified release.
 
-## Durable execution (R02 alpha)
+## Persistent intelligence (R03 candidate)
+
+Opt in to a provisioned SQLite memory database with an agent-only grant in `CAMEL_MEMORY_TOKEN`, `--memory-db <path>` and explicit `--approve memory-read` / `--approve memory-write`. Agent proposals are never verified by a model. Scoped retrieval carries citations and the owner's attestation; state snapshots and configuration survive restarts. The same runtime powers Studio's memory approval dialog. See the [R03 guide](docs/production/R03-persistent-intelligence.md), [typed source library](libraries/memory/memory.camel) and [build repair example](Camel/examples/persistent_build.camel). This is an unpublished 0.4.0 candidate.
+
+## Durable execution (R02)
 
 Opt in with `camel run <file.camel> --durable --kernel-db ./.camel/jobs.sqlite --json`. Checkpoints, effect intents/confirmed receipts, fenced attempts, cumulative budgets, and final results survive process exits. Use `camel jobs <database> list`, then `inspect`, `effects`, `events`, `recover`, `cancel`, or `result` with a job ID. Resume with the same invocation and settings via `--resume-job <id>`. Studio exposes the same job runtime in the approval dialog. **Uncertain non-repeatable effects require explicit reconciliation**, and durable storage contains sensitive result data. See the [R02 recovery guide](docs/production/R02-durable-execution.md).
 
@@ -23,11 +27,11 @@ cargo test --manifest-path runtime/Cargo.toml --locked
 cargo build --release --manifest-path runtime/Cargo.toml --locked
 ```
 
-Studio and installer have their own `Cargo.lock` files and checks; see their READMEs. CI uses the exact Rust release in `rust-toolchain.toml` and `--locked` for builds and tests. R00-03 introduces fresh Windows/Linux source verification and native build receipts; see [the candidate build guide](docs/INSTALLATION.md). The source manifests use SemVer `0.4.0-alpha.2`; the app and Windows distribution derive their version from Cargo metadata.
+Studio and installer have their own `Cargo.lock` files and checks; see their READMEs. CI uses the exact Rust release in `rust-toolchain.toml` and `--locked` for builds and tests. R00-03 introduces fresh Windows/Linux source verification and native build receipts; see [the candidate build guide](docs/INSTALLATION.md). The source manifests use SemVer `0.4.0`; the app and Windows distribution derive their version from Cargo metadata.
 
 ## Certified 0.3.1 baseline and known limits
 
-This table records what the current source actually guarantees. The Camel language edition remains `0.2`; the current development candidate version is `v.0.4.0-alpha.2`.
+This table records what the current source actually guarantees. The Camel language edition remains `0.2`; the current development candidate version is `v.0.4.0`.
 
 | Area | Current support | Candidate gate / known limit |
 | --- | --- | --- |
