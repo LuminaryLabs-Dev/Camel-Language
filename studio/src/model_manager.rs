@@ -286,7 +286,9 @@ impl ModelManager {
         if self.detected != Some(Provider::Ollama) {
             ui.strong("Models advertised by the server");
             if self.installed.is_empty() {
-                ui.weak("The server responded but advertised no models. Load one in the server app.");
+                ui.weak(
+                    "The server responded but advertised no models. Load one in the server app.",
+                );
             }
             for model in &self.installed {
                 ui.horizontal_wrapped(|ui| {
@@ -512,10 +514,14 @@ impl ModelManager {
     fn search(&mut self) {
         let query = self.query.trim().to_owned();
         let token = self.hub_token.trim().to_owned();
-        self.start("Searching Hugging Face…", Operation::Read, move |tx, _| {
-            let result = search_hugging_face(&query, &token);
-            let _ = tx.send(Update::Search(result));
-        });
+        self.start(
+            "Searching Hugging Face…",
+            Operation::Read,
+            move |tx, _| {
+                let result = search_hugging_face(&query, &token);
+                let _ = tx.send(Update::Search(result));
+            },
+        );
     }
 
     fn load_repository(&mut self, id: String) {
@@ -526,10 +532,14 @@ impl ModelManager {
         self.repository = None;
         self.selected_file = None;
         let token = self.hub_token.trim().to_owned();
-        self.start("Loading repository files…", Operation::Read, move |tx, _| {
-            let result = repository_details(&id, &token);
-            let _ = tx.send(Update::Repository(result));
-        });
+        self.start(
+            "Loading repository files…",
+            Operation::Read,
+            move |tx, _| {
+                let result = repository_details(&id, &token);
+                let _ = tx.send(Update::Repository(result));
+            },
+        );
     }
 
     fn refresh_installed(&mut self) {
@@ -554,10 +564,14 @@ impl ModelManager {
             .ok()
             .or_else(|| std::env::var("LM_API_TOKEN").ok())
             .filter(|token| !token.trim().is_empty());
-        self.start("Discovering server models…", Operation::Read, move |tx, flag| {
-            let result = discover_models(&server, provider, token.as_deref(), &flag);
-            let _ = tx.send(Update::Installed(result));
-        });
+        self.start(
+            "Discovering server models…",
+            Operation::Read,
+            move |tx, flag| {
+                let result = discover_models(&server, provider, token.as_deref(), &flag);
+                let _ = tx.send(Update::Installed(result));
+            },
+        );
     }
 
     fn load_selected(&mut self) {
@@ -582,31 +596,35 @@ impl ModelManager {
             return;
         }
         let endpoint = endpoint(&self.server_endpoint);
-        self.start("Loading models into memory…", Operation::Mutation, move |tx, flag| {
-            let total = models.len();
-            for (index, (name, context)) in models.iter().enumerate() {
-                if let Err(error) = cancelled(&flag) {
-                    let _ = tx.send(Update::ModelAction(Err(error)));
-                    return;
+        self.start(
+            "Loading models into memory…",
+            Operation::Mutation,
+            move |tx, flag| {
+                let total = models.len();
+                for (index, (name, context)) in models.iter().enumerate() {
+                    if let Err(error) = cancelled(&flag) {
+                        let _ = tx.send(Update::ModelAction(Err(error)));
+                        return;
+                    }
+                    let _ = tx.send(Update::Progress(format!(
+                        "Loading model {} of {total}: {name}",
+                        index + 1
+                    )));
+                    if let Err(error) = load_ollama_model(&endpoint, name, context) {
+                        let _ = tx.send(Update::ModelAction(Err(error)));
+                        return;
+                    }
                 }
-                let _ = tx.send(Update::Progress(format!(
-                    "Loading model {} of {total}: {name}",
-                    index + 1
-                )));
-                if let Err(error) = load_ollama_model(&endpoint, name, context) {
-                    let _ = tx.send(Update::ModelAction(Err(error)));
-                    return;
-                }
-            }
-            let names = models
-                .iter()
-                .map(|(name, _)| name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            let _ = tx.send(Update::ModelAction(Ok(format!(
+                let names = models
+                    .iter()
+                    .map(|(name, _)| name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let _ = tx.send(Update::ModelAction(Ok(format!(
                 "Loaded {total} model(s): {names}. Ollama may unload models if memory is tight."
             ))));
-        });
+            },
+        );
     }
 
     fn unload_model(&mut self, name: String) {
@@ -614,12 +632,16 @@ impl ModelManager {
             return;
         }
         let endpoint = endpoint(&self.server_endpoint);
-        self.start("Unloading model…", Operation::Mutation, move |tx, flag| {
-            let result = cancelled(&flag)
-                .and_then(|()| unload_ollama_model(&endpoint, &name))
-                .map(|()| format!("Unloaded {name}."));
-            let _ = tx.send(Update::ModelAction(result));
-        });
+        self.start(
+            "Unloading model…",
+            Operation::Mutation,
+            move |tx, flag| {
+                let result = cancelled(&flag)
+                    .and_then(|()| unload_ollama_model(&endpoint, &name))
+                    .map(|()| format!("Unloaded {name}."));
+                let _ = tx.send(Update::ModelAction(result));
+            },
+        );
     }
 
     fn import_selected(&mut self) {
@@ -637,10 +659,14 @@ impl ModelManager {
         }
         let ollama = endpoint(&self.server_endpoint);
         let token = self.hub_token.trim().to_owned();
-        self.start("Preparing Hugging Face download…", Operation::Mutation, move |tx, flag| {
-            let result = import_gguf(&repo, &file, &ollama, &token, &tx, &flag);
-            let _ = tx.send(Update::Imported(result));
-        });
+        self.start(
+            "Preparing Hugging Face download…",
+            Operation::Mutation,
+            move |tx, flag| {
+                let result = import_gguf(&repo, &file, &ollama, &token, &tx, &flag);
+                let _ = tx.send(Update::Imported(result));
+            },
+        );
     }
 
     fn start(
@@ -653,9 +679,8 @@ impl ModelManager {
             return;
         }
         if kind == Operation::Read && self.abandoned_reads.len() >= MAX_ABANDONED_READS {
-            self.message = Some(
-                "Previous cancelled checks are still winding down. Try again shortly.".into(),
-            );
+            self.message =
+                Some("Previous cancelled checks are still winding down. Try again shortly.".into());
             return;
         }
         let (tx, rx) = mpsc::channel();
@@ -708,13 +733,11 @@ impl ModelManager {
     }
 
     fn receive_updates(&mut self) {
-        self.abandoned_reads.retain(|rx| {
-            loop {
-                match rx.try_recv() {
-                    Ok(_) => {}
-                    Err(mpsc::TryRecvError::Empty) => return true,
-                    Err(mpsc::TryRecvError::Disconnected) => return false,
-                }
+        self.abandoned_reads.retain(|rx| loop {
+            match rx.try_recv() {
+                Ok(_) => {}
+                Err(mpsc::TryRecvError::Empty) => return true,
+                Err(mpsc::TryRecvError::Disconnected) => return false,
             }
         });
         if self.updates.is_none() {
@@ -927,8 +950,12 @@ mod tests {
                         Err(error) => panic!("accept failed: {error}"),
                     }
                 };
-                socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-                socket.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                socket
+                    .set_write_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
                 let mut reader = BufReader::new(&mut socket);
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
@@ -958,18 +985,17 @@ mod tests {
             "200 OK",
             r#"{"data":[{"id":"local/model"},{"id":"local/model"},{"id":"another"}]}"#,
         )]);
-        let models = discover_models(
-            &address,
-            Provider::LmStudio,
-            None,
-            &AtomicBool::new(false),
-        )
-        .unwrap();
+        let models =
+            discover_models(&address, Provider::LmStudio, None, &AtomicBool::new(false)).unwrap();
         server.join().unwrap();
         assert_eq!(models.provider, Provider::LmStudio);
         assert!(models.running.is_none());
         assert_eq!(
-            models.installed.iter().map(|model| model.name.as_str()).collect::<Vec<_>>(),
+            models
+                .installed
+                .iter()
+                .map(|model| model.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["another", "local/model"]
         );
     }
@@ -978,11 +1004,19 @@ mod tests {
     fn auto_detection_falls_back_to_native_ollama() {
         let (address, server) = mock_server(vec![
             ("/v1/models", "404 Not Found", "{}"),
-            ("/api/tags", "200 OK", r#"{"models":[{"name":"local:latest","size":12}]}"#),
-            ("/api/ps", "200 OK", r#"{"models":[{"name":"local:latest"}]}"#),
+            (
+                "/api/tags",
+                "200 OK",
+                r#"{"models":[{"name":"local:latest","size":12}]}"#,
+            ),
+            (
+                "/api/ps",
+                "200 OK",
+                r#"{"models":[{"name":"local:latest"}]}"#,
+            ),
         ]);
-        let models = discover_models(&address, Provider::Auto, None, &AtomicBool::new(false))
-            .unwrap();
+        let models =
+            discover_models(&address, Provider::Auto, None, &AtomicBool::new(false)).unwrap();
         server.join().unwrap();
         assert_eq!(models.provider, Provider::Ollama);
         assert_eq!(models.installed[0].name, "local:latest");
@@ -992,11 +1026,15 @@ mod tests {
     #[test]
     fn installed_models_survive_unavailable_load_status() {
         let (address, server) = mock_server(vec![
-            ("/api/tags", "200 OK", r#"{"models":[{"name":"local:latest"}]}"#),
+            (
+                "/api/tags",
+                "200 OK",
+                r#"{"models":[{"name":"local:latest"}]}"#,
+            ),
             ("/api/ps", "503 Service Unavailable", "{}"),
         ]);
-        let models = discover_models(&address, Provider::Ollama, None, &AtomicBool::new(false))
-            .unwrap();
+        let models =
+            discover_models(&address, Provider::Ollama, None, &AtomicBool::new(false)).unwrap();
         server.join().unwrap();
         assert_eq!(models.installed.len(), 1);
         assert!(models.running.is_none());
@@ -1005,13 +1043,9 @@ mod tests {
 
     #[test]
     fn auto_detection_accepts_compatible_server_without_native_probes() {
-        let (address, server) = mock_server(vec![(
-            "/v1/models",
-            "200 OK",
-            r#"{"data":[]}"#,
-        )]);
-        let models = discover_models(&address, Provider::Auto, None, &AtomicBool::new(false))
-            .unwrap();
+        let (address, server) = mock_server(vec![("/v1/models", "200 OK", r#"{"data":[]}"#)]);
+        let models =
+            discover_models(&address, Provider::Auto, None, &AtomicBool::new(false)).unwrap();
         server.join().unwrap();
         assert_eq!(models.provider, Provider::Compatible);
         assert!(models.installed.is_empty());
@@ -1019,11 +1053,7 @@ mod tests {
 
     #[test]
     fn unavailable_server_and_cancelled_discovery_return_errors() {
-        let (address, server) = mock_server(vec![(
-            "/v1/models",
-            "503 Service Unavailable",
-            "{}",
-        )]);
+        let (address, server) = mock_server(vec![("/v1/models", "503 Service Unavailable", "{}")]);
         let error = discover_models(&address, Provider::LmStudio, None, &AtomicBool::new(false))
             .err()
             .unwrap();
@@ -1034,8 +1064,15 @@ mod tests {
 
     #[test]
     fn malformed_provider_responses_do_not_count_as_connected() {
-        let (address, server) = mock_server(vec![("/v1/models", "200 OK", r#"{"error":"wrong API"}"#)]);
-        assert!(discover_models(&address, Provider::Compatible, None, &AtomicBool::new(false)).is_err());
+        let (address, server) =
+            mock_server(vec![("/v1/models", "200 OK", r#"{"error":"wrong API"}"#)]);
+        assert!(discover_models(
+            &address,
+            Provider::Compatible,
+            None,
+            &AtomicBool::new(false)
+        )
+        .is_err());
         server.join().unwrap();
     }
 
@@ -1057,7 +1094,10 @@ mod tests {
         tx.send(Update::Installed(Ok(LocalModels {
             provider: Provider::LmStudio,
             endpoint: DEFAULT_LM_STUDIO.into(),
-            installed: vec![OllamaModel { name: "late".into(), size: 0 }],
+            installed: vec![OllamaModel {
+                name: "late".into(),
+                size: 0,
+            }],
             running: None,
             status_note: None,
         })))
@@ -1071,13 +1111,19 @@ mod tests {
         tx.send(Update::Installed(Ok(LocalModels {
             provider: Provider::LmStudio,
             endpoint: DEFAULT_LM_STUDIO.into(),
-            installed: vec![OllamaModel { name: "current".into(), size: 0 }],
+            installed: vec![OllamaModel {
+                name: "current".into(),
+                size: 0,
+            }],
             running: None,
             status_note: None,
         })))
         .unwrap();
         manager.receive_updates();
-        assert_eq!(manager.available_model_names(DEFAULT_LM_STUDIO), vec!["current"]);
+        assert_eq!(
+            manager.available_model_names(DEFAULT_LM_STUDIO),
+            vec!["current"]
+        );
         assert!(manager.available_model_names(DEFAULT_OLLAMA).is_empty());
         manager.clear_discovery();
         assert!(manager.available_model_names(DEFAULT_LM_STUDIO).is_empty());
@@ -1212,7 +1258,13 @@ fn list_ollama_models(server: &str, flag: &AtomicBool) -> Result<LocalModels, St
     let running = read_model_list::<OllamaTags>(client.get(format!("{server}/api/ps")));
     let (running, status_note) = match running {
         Ok(response) => (
-            Some(response.models.into_iter().map(|model| model.name).collect()),
+            Some(
+                response
+                    .models
+                    .into_iter()
+                    .map(|model| model.name)
+                    .collect(),
+            ),
             None,
         ),
         Err(error) => (
@@ -1284,8 +1336,9 @@ fn discover_models(
                     Ok(models) => Ok(models),
                     Err(native) => {
                         cancelled(flag)?;
-                        list_compatible_models(server, Provider::Compatible, token, flag)
-                            .map_err(|compatible| format!("Ollama: {native}; compatible API: {compatible}"))
+                        list_compatible_models(server, Provider::Compatible, token, flag).map_err(
+                            |compatible| format!("Ollama: {native}; compatible API: {compatible}"),
+                        )
                     }
                 }
             } else {
@@ -1293,8 +1346,9 @@ fn discover_models(
                     Ok(models) => Ok(models),
                     Err(compatible) => {
                         cancelled(flag)?;
-                        list_ollama_models(server, flag)
-                            .map_err(|native| format!("Compatible API: {compatible}; Ollama: {native}"))
+                        list_ollama_models(server, flag).map_err(|native| {
+                            format!("Compatible API: {compatible}; Ollama: {native}")
+                        })
                     }
                 }
             }
@@ -1544,7 +1598,8 @@ fn validated_endpoint(value: &str) -> Result<String, String> {
         || url.fragment().is_some()
     {
         return Err(
-            "Use an HTTP(S) server address without embedded credentials, query, or fragment.".into(),
+            "Use an HTTP(S) server address without embedded credentials, query, or fragment."
+                .into(),
         );
     }
     Ok(normalized)
