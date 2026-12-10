@@ -380,3 +380,56 @@ fn studio_worker_uses_scoped_memory_without_owner_authority() {
     assert!(!invoke(&owner.token, r#"["memory-read"]"#).status.success());
     assert!(!invoke(&worker.token, "[]").status.success());
 }
+
+#[test]
+fn studio_worker_executes_the_same_sealed_society_registry() {
+    use camel_audio_runtime::kernel::society::{Registry, SocietyStatus, SocietyStore};
+    use camel_audio_runtime::language::CompiledProgram;
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap();
+    let source = root.join("Camel/examples/agent_society.camel");
+    let flow = Registry::read_flow(root.join("Camel/examples/agent_society.flow.json")).unwrap();
+    let registry = Registry::compile(&CompiledProgram::load(&source).unwrap(), flow).unwrap();
+    let registry_path = dir.path().join("registry.json");
+    std::fs::write(&registry_path, serde_json::to_vec(&registry).unwrap()).unwrap();
+    let database = dir.path().join("society.sqlite");
+    let cancel = dir.path().join("cancel.flag");
+    std::fs::write(&cancel, "0").unwrap();
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_camel-studio"))
+        .arg("--worker")
+        .arg(&source)
+        .args(["Main", "[]"])
+        .arg(&cancel)
+        .args(["{}", "[]"])
+        .arg(
+            serde_json::json!({"society":{"registry":registry_path,"database":database}})
+                .to_string(),
+        )
+        .env("CAMEL_LM_ENDPOINT", "http://127.0.0.1:1")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+    let messages: Vec<Message> = String::from_utf8(result.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let report = messages
+        .iter()
+        .find_map(|message| match message {
+            Message::Result { value } => Some(value),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(report["status"], "accepted");
+    let store = SocietyStore::open(&database).unwrap();
+    let id = report["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(store.inspect(&id).unwrap().status, SocietyStatus::Accepted);
+    assert_eq!(store.artifact(&id).unwrap().value["answer"], 42);
+}

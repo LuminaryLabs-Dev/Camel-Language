@@ -3,6 +3,7 @@ pub mod contract;
 pub mod durable;
 pub mod memory;
 pub mod service;
+pub mod society;
 pub mod store;
 
 pub use contract::*;

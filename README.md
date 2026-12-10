@@ -1,8 +1,12 @@
-# Camel — v.0.4.0 development candidate
+# Camel — v.0.5.0-alpha.1 development candidate
 
-Camel is a programming language for agentic workflows. The development candidate targets **v.0.4.0**, with language edition **0.2** unchanged. The [0.3.1 stabilization baseline](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48130801077) is certified; the new [R01 intelligence kernel](docs/production/R01-intelligence-kernel.md) is an opt-in development feature, not a certified release.
+Camel is a programming language for agentic workflows. The development candidate targets **v.0.5.0-alpha.1**, with language edition **0.2** unchanged. The [0.3.1 stabilization baseline](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48130801077) is certified; the new [R01 intelligence kernel](docs/production/R01-intelligence-kernel.md) is an opt-in development feature, not a certified release.
 
-## Persistent intelligence (R03 candidate)
+## Agent societies (R04 candidate)
+
+Compile a trusted, typed dependency graph with `camel society compile Camel/examples/agent_society.camel Camel/examples/agent_society.flow.json .camel/society-registry.json`, then run it with `camel society run Camel/examples/agent_society.camel .camel/society-registry.json .camel/society.sqlite`. Each member task has its own narrower grant and linked durable job. Independent checks gate the local artifact export, and bounded repair handles rejected outputs. Studio executes the same sealed registry. See the [R04 guide](docs/production/R04-agent-societies.md). No automatic graph restart or external deployment is implied.
+
+## Persistent intelligence (R03)
 
 Opt in to a provisioned SQLite memory database with an agent-only grant in `CAMEL_MEMORY_TOKEN`, `--memory-db <path>` and explicit `--approve memory-read` / `--approve memory-write`. Agent proposals are never verified by a model. Scoped retrieval carries citations and the owner's attestation; state snapshots and configuration survive restarts. The same runtime powers Studio's memory approval dialog. See the [R03 guide](docs/production/R03-persistent-intelligence.md), [typed source library](libraries/memory/memory.camel) and [build repair example](Camel/examples/persistent_build.camel). This is an unpublished 0.4.0 candidate.
 
@@ -27,11 +31,11 @@ cargo test --manifest-path runtime/Cargo.toml --locked
 cargo build --release --manifest-path runtime/Cargo.toml --locked
 ```
 
-Studio and installer have their own `Cargo.lock` files and checks; see their READMEs. CI uses the exact Rust release in `rust-toolchain.toml` and `--locked` for builds and tests. R00-03 introduces fresh Windows/Linux source verification and native build receipts; see [the candidate build guide](docs/INSTALLATION.md). The source manifests use SemVer `0.4.0`; the app and Windows distribution derive their version from Cargo metadata.
+Studio and installer have their own `Cargo.lock` files and checks; see their READMEs. CI uses the exact Rust release in `rust-toolchain.toml` and `--locked` for builds and tests. R00-03 introduces fresh Windows/Linux source verification and native build receipts; see [the candidate build guide](docs/INSTALLATION.md). The source manifests use SemVer `0.5.0-alpha.1`; the app and Windows distribution derive their version from Cargo metadata.
 
 ## Certified 0.3.1 baseline and known limits
 
-This table records what the current source actually guarantees. The Camel language edition remains `0.2`; the current development candidate version is `v.0.4.0`.
+This table records what the current source actually guarantees. The Camel language edition remains `0.2`; the current development candidate version is `v.0.5.0-alpha.1`.
 
 | Area | Current support | Candidate gate / known limit |
 | --- | --- | --- |

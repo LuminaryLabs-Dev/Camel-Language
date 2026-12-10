@@ -4,7 +4,7 @@ use crate::{
     library_manager::LibraryManager,
     model_manager::ModelManager,
     runner::{Runner, RunnerSettings, Update},
-    worker::{DurableRunOptions, Message, RunArtifacts},
+    worker::{DurableRunOptions, Message, RunArtifacts, SocietyRunOptions},
 };
 use camel_audio_runtime::language::{
     analyze_buffer, AnalysisResult, CompiledProgram, Declaration, Diagnostic, DiagnosticPhase,
@@ -307,6 +307,9 @@ pub struct Studio {
     checkpoint_path: String,
     resume_checkpoint: bool,
     durable_enabled: bool,
+    society_enabled: bool,
+    society_registry: String,
+    society_database: String,
     memory_enabled: bool,
     memory_database: String,
     durable_database: String,
@@ -380,6 +383,9 @@ impl Studio {
             checkpoint_path: String::new(),
             resume_checkpoint: false,
             durable_enabled: false,
+            society_enabled: false,
+            society_registry: String::new(),
+            society_database: String::new(),
             memory_enabled: false,
             memory_database: String::new(),
             durable_database: String::new(),
@@ -587,11 +593,15 @@ impl Studio {
             self.notice=Some("Script changed on disk. Reopen it before running; Studio will not execute a different source than the editor.".into());
             return;
         }
-        let raw = match tab.raw_arguments() {
-            Ok(a) => a,
-            Err(e) => {
-                self.notice = Some(e);
-                return;
+        let raw = if self.society_enabled {
+            vec![]
+        } else {
+            match tab.raw_arguments() {
+                Ok(a) => a,
+                Err(e) => {
+                    self.notice = Some(e);
+                    return;
+                }
             }
         };
         let entry = tab.workflow.clone();
@@ -602,11 +612,13 @@ impl Studio {
             .map(|(agent, model)| (agent.clone(), model.trim().to_owned()))
             .collect();
         // Validate the exact saved entry before replacing any prior run output.
-        if let Err(e) =
-            CompiledProgram::load(&path).and_then(|p| p.parse_arguments(&entry, &raw).map(|_| ()))
-        {
-            self.notice = Some(e.to_string());
-            return;
+        if !self.society_enabled {
+            if let Err(e) = CompiledProgram::load(&path)
+                .and_then(|p| p.parse_arguments(&entry, &raw).map(|_| ()))
+            {
+                self.notice = Some(e.to_string());
+                return;
+            }
         }
         let executable = match std::env::current_exe() {
             Ok(p) => p,
@@ -684,7 +696,28 @@ impl Studio {
         } else {
             None
         };
+        let society = if self.society_enabled {
+            if self.society_registry.trim().is_empty()
+                || self.society_database.trim().is_empty()
+                || self.durable_enabled
+                || self.resume_checkpoint
+                || !checkpoint.is_empty()
+                || self.replay_cassette
+                || !cassette.is_empty()
+                || !self.evaluation_report_path.trim().is_empty()
+            {
+                self.notice=Some("Supply society registry and database; clear standalone durable/checkpoint/cassette options.".into());
+                return;
+            }
+            Some(SocietyRunOptions {
+                registry: PathBuf::from(self.society_registry.trim()),
+                database: PathBuf::from(self.society_database.trim()),
+            })
+        } else {
+            None
+        };
         let artifacts = RunArtifacts {
+            society,
             memory_database,
             durable,
             checkpoint: (!self.resume_checkpoint && !checkpoint.is_empty())
@@ -836,6 +869,18 @@ impl Studio {
                         })
                     {
                         "Suspended"
+                    } else if success
+                        && self.result.as_ref().is_some_and(|result| {
+                            serde_json::from_str::<serde_json::Value>(result)
+                                .ok()
+                                .is_some_and(|value| {
+                                    value.get("registry_id").is_some()
+                                        && value.get("status").and_then(serde_json::Value::as_str)
+                                            == Some("blocked")
+                                })
+                        })
+                    {
+                        "Blocked"
                     } else if success && self.result.is_some() {
                         "Completed"
                     } else {
@@ -1492,6 +1537,13 @@ impl Studio {
                     }
                 }
                 ui.separator();
+                ui.checkbox(&mut self.society_enabled,"Run agent society (sealed task registry)");
+                if self.society_enabled {
+                    ui.add(egui::TextEdit::singleline(&mut self.society_registry).hint_text("Compiled society registry JSON").desired_width(320.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.society_database).hint_text("Private society SQLite path").desired_width(320.0));
+                    ui.label("Registry defines all entries, arguments, permissions and artifact checks. Member jobs are durable; no automatic graph retry.");
+                    ui.separator();
+                }
                 ui.checkbox(&mut self.memory_enabled,"Persistent agent memory (scoped grant)");
                 if self.memory_enabled {
                     ui.add(egui::TextEdit::singleline(&mut self.memory_database).hint_text("Provisioned memory SQLite path").desired_width(320.0));

@@ -8,12 +8,13 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 const APPLICATION_ID: i64 = 0x43414d4c;
 const V1: &str = include_str!("schema/001.sql");
 const V2: &str = include_str!("schema/002.sql");
 const V3: &str = include_str!("schema/003.sql");
 const V4: &str = include_str!("schema/004.sql");
+const V5: &str = include_str!("schema/005.sql");
 pub const MAX_PAGE: u32 = 1000;
 pub const MAX_ARTIFACT_BYTES: usize = 1024 * 1024;
 
@@ -105,8 +106,10 @@ impl Store {
             }
         }
         let mut connection = Connection::open(path).map_err(db)?;
+        // FULL-sync writes on Windows can queue behind many independent writers.
+        // Bound the SQLite lock wait without retrying a transaction or weakening fences.
         connection
-            .busy_timeout(Duration::from_secs(5))
+            .busy_timeout(Duration::from_secs(30))
             .map_err(db)?;
         connection
             .pragma_update(None, "foreign_keys", true)
@@ -494,6 +497,10 @@ fn migrate(conn: &mut Connection) -> KernelResult<()> {
         tx.execute_batch(V4).map_err(db)?;
         tx.pragma_update(None, "user_version", 4).map_err(db)?;
     }
+    if version < 5 {
+        tx.execute_batch(V5).map_err(db)?;
+        tx.pragma_update(None, "user_version", 5).map_err(db)?;
+    }
     tx.commit().map_err(db)
 }
 
@@ -706,6 +713,10 @@ fn snapshot(conn: &Connection, destination: &Path) -> KernelResult<()> {
             copy.execute("UPDATE memory_meta SET access_enabled=0 WHERE id=1", [])
                 .map_err(db)?;
         }
+        if schema_identity(&copy)?.1 >= 5 {
+            copy.execute("UPDATE society_meta SET dispatch_enabled=0 WHERE id=1", [])
+                .map_err(db)?;
+        }
         integrity(&copy)?;
     }
     std::fs::OpenOptions::new()
@@ -723,6 +734,31 @@ fn snapshot(conn: &Connection, destination: &Path) -> KernelResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writer_waits_past_previous_busy_timeout_without_replaying_event() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("contended.sqlite");
+        let writer = Store::open(&path).unwrap();
+        let id = writer.create_run().unwrap().id;
+        writer.transition(&id, RunState::Running, None).unwrap();
+        let mut blocker = Connection::open(&path).unwrap();
+        let transaction = blocker
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        let (started, ready) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            started.send(()).unwrap();
+            writer.observe(&id, Observation::Data(EventData::LogRedacted))
+        });
+        ready.recv().unwrap();
+        std::thread::sleep(Duration::from_secs(6));
+        transaction.commit().unwrap();
+        let event = worker.join().unwrap().unwrap();
+        assert_eq!(event.sequence, 3);
+        let reopened = Store::open(&path).unwrap();
+        assert_eq!(reopened.inspect(&event.run_id).unwrap().last_sequence, 3);
+    }
 
     #[test]
     fn earlier_schema_migrates_without_losing_records() {

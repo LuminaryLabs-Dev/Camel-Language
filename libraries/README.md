@@ -56,3 +56,7 @@ workflow string Main() {
 ## Bundled R03 memory source library
 
 [`memory/memory.camel`](memory/memory.camel) is an ordinary Camel 0.2 local import, included in source and native distribution. It intentionally does not change the immutable published catalog or existing `Camel.lock`. Use a relative import such as the one in [`persistent_build.camel`](../Camel/examples/persistent_build.camel). Runtime binding and approvals are required; provisioning, verification, grant revocation and deletion remain owner operations. See the [R03 guide](../docs/production/R03-persistent-intelligence.md).
+
+## Bundled R04 society handoff contracts
+
+[`society/contracts.camel`](society/contracts.camel) provides ordinary 0.2 record contracts for the [offline five-role society example](../Camel/examples/agent_society.camel). The companion `.flow.json` is a trusted host definition, not executable model output. Existing catalog and lock pins are unchanged.

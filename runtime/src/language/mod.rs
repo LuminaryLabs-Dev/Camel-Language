@@ -27,6 +27,7 @@ pub use syntax::{
     Diagnostic, DiagnosticPhase, Error, RelatedInformation, Result, Severity, Site, SourceSpan,
     Type,
 };
+pub(crate) use value::ensure_type;
 pub use value::Value;
 
 /// Maximum UTF-8 source bytes accepted for one Camel file.

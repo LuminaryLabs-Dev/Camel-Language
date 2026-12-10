@@ -152,6 +152,7 @@ impl Engine {
             "provider": provider,
             "memory": self.host.memory.as_ref().map(|memory|memory.binding()),
             "agent_models": self.host.agent_models,
+            "allowed_agents": self.host.allowed_agents,
             "approvals": approvals,
             "recording_seconds": self.host.recording_seconds,
             "save_recording": self.host.save_recording,
@@ -247,8 +248,7 @@ impl Engine {
             }
             Err(error) => (Finish::Failed(error.class), None, Some(error)),
         };
-        let record = session.finish(finish)?;
-        drop(heartbeat);
+        let record = heartbeat.finish(&session, finish)?;
         if !matches!(record.status, JobStatus::Succeeded | JobStatus::Suspended) {
             let class = match record.status {
                 JobStatus::Blocked => ErrorClass::Conflict,
@@ -1629,6 +1629,17 @@ struct LeaseHeartbeat {
 }
 
 impl LeaseHeartbeat {
+    /// A terminal commit releases the lease. Join the renewal worker first so
+    /// an in-flight renewal cannot mistake our own completion for lease loss
+    /// and cancel sibling or subsequent jobs sharing this cancellation token.
+    fn finish(self, session: &DurableSession, finish: Finish) -> KernelResult<JobRecord> {
+        drop(self);
+        // Recheck and renew the still-owned fence after joining. Never commit
+        // on an expired or stolen lease; finish also checks it transactionally.
+        session.renew()?;
+        session.finish(finish)
+    }
+
     fn start(
         session: DurableSession,
         cancellation: super::host::CancellationToken,
@@ -1814,5 +1825,58 @@ fn binary(op: &str, a: Value, b: Value, s: &Site) -> Result<Value> {
         ">" => Ok(Value::Bool(a > b)),
         ">=" => Ok(Value::Bool(a >= b)),
         _ => Err(Error::at(s, "invalid numeric operator")),
+    }
+}
+
+#[cfg(test)]
+mod durable_heartbeat_tests {
+    use super::*;
+    use crate::kernel::durable::{digest, DurablePolicy, DurableSpec, DURABLE_VERSION};
+
+    #[test]
+    fn completion_joins_inflight_renewal_before_releasing_shared_lease() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = DurableStore::open(dir.path().join("jobs.sqlite")).unwrap();
+        let spec = DurableSpec {
+            version: DURABLE_VERSION,
+            source_digest: digest(b"heartbeat-fixture"),
+            invocation_digest: digest(b"invocation"),
+            configuration_digest: digest(b"configuration"),
+            steps: 100,
+            tasks: 2,
+            tool_calls: 2,
+            tokens: 100,
+            policy: DurablePolicy::default(),
+        };
+        let job = store.enqueue(&spec).unwrap();
+        let session = store.claim(&job.id, &spec).unwrap();
+        let cancellation = super::super::host::CancellationToken::default();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let signal = stop.clone();
+        let renewal = session.clone();
+        let shared_cancel = cancellation.clone();
+        // Deterministically model a final renewal already admitted when the
+        // main executor requests shutdown. It must see a live lease even if
+        // the scheduler delays it until after the stop signal.
+        let worker = thread::spawn(move || {
+            while !signal.load(Ordering::Acquire) {
+                thread::park();
+            }
+            if renewal.renew().is_err() {
+                shared_cancel.cancel();
+            }
+        });
+        let heartbeat = LeaseHeartbeat {
+            stop,
+            worker: Some(worker),
+        };
+        let record = heartbeat
+            .finish(&session, Finish::Success(serde_json::json!(42)))
+            .unwrap();
+        assert_eq!(record.status, JobStatus::Succeeded);
+        assert!(!cancellation.is_cancelled());
+        assert_eq!(store.result(&job.id).unwrap(), serde_json::json!(42));
+        // A stale owner still cannot renew the completed lease.
+        assert_eq!(session.renew().unwrap_err().class, ErrorClass::Conflict);
     }
 }
