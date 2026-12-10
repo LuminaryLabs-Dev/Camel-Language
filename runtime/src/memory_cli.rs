@@ -1,6 +1,6 @@
-//! Trusted local operator commands; tokens are supplied through the host environment.
+// Trusted local operator commands; tokens are supplied through the host environment.
 use camel_audio_runtime::kernel::{
-    memory::{AgentConfig,Credential,MemorySession,MemoryStore,RecallQuery},
+    memory::{AgentConfig,Credential,EvidenceRef,MemorySession,MemoryStore,RecallQuery},
     KernelError, KernelResult, ErrorClass,
 };
 use serde::de::DeserializeOwned;
@@ -73,7 +73,7 @@ pub fn command(args:&[String])->Result<(),Box<dyn std::error::Error>>{
         ("get",[id,record])=>to_value(store.get(&credential,&id.parse()?,&record.parse()?)?)?,
         ("propose",[id,path])=>to_value(store.propose(&credential,&id.parse()?,&json_file(path)?)?)?,
         ("remember",[id,path])=>to_value(store.remember(&credential,&id.parse()?,&json_file(path)?)?)?,
-        ("verify",[id,record,path])=>to_value(store.verify(&credential,&id.parse()?,&record.parse()?,&json_file(path)?)?)?,
+        ("verify",[id,record,path])=>to_value(store.verify(&credential,&id.parse()?,&record.parse()?,&json_file::<Vec<EvidenceRef>>(path)?)?)?,
         ("forget",[id,record])=>{store.forget(&credential,&id.parse()?,&record.parse()?)?;serde_json::json!({"forgotten":true})},
         ("recall",[id,query])=>to_value(store.recall(&credential,&id.parse()?,&RecallQuery::new(query))?)?,
         ("recall-json",[id,path])=>to_value(store.recall(&credential,&id.parse()?,&json_file(path)?)?)?,

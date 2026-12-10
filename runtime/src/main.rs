@@ -14,7 +14,9 @@ use std::{
     sync::Arc,
 };
 
-mod memory_cli;
+mod memory_cli {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/memory_cli.rs"));
+}
 
 mod build_identity {
     include!(concat!(
