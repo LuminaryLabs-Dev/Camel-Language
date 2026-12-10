@@ -842,3 +842,22 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod inspection_tests {
+    use super::*;
+
+    #[test]
+    fn inspection_never_creates_or_mutates_a_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite");
+        assert!(Store::open_inspection(&path).is_err());
+        assert!(!path.exists());
+        let writer = Store::open(&path).unwrap();
+        let run = writer.create_run().unwrap();
+        let reader = Store::open_inspection(&path).unwrap();
+        assert_eq!(reader.inspect(&run.id).unwrap().id, run.id);
+        assert!(reader.create_run().is_err());
+        assert_eq!(writer.list(100).unwrap().len(), 1);
+    }
+}

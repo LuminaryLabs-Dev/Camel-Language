@@ -711,8 +711,8 @@ impl Studio {
         if let Some(receipt) = &self.managed_society_launch {
             if !self.society_enabled
                 || self.tabs[self.active].doc.path.as_ref() != Some(&receipt.source)
-                || Path::new(&self.society_registry) != receipt.registry
-                || Path::new(&self.society_database) != receipt.database
+                || Path::new(&self.society_registry) != receipt.registry.as_path()
+                || Path::new(&self.society_database) != receipt.database.as_path()
             {
                 self.notice = Some("Manager run configuration changed. Compile and run from Society Manager again.".into());
                 return;
@@ -723,8 +723,9 @@ impl Studio {
             }
         }
         let index = self.active;
-        if self.tabs[index].checked != Some(self.tabs[index].revision)
-            || self.tabs[index].error.is_some()
+        if self.managed_society_launch.is_none()
+            && (self.tabs[index].checked != Some(self.tabs[index].revision)
+                || self.tabs[index].error.is_some())
         {
             self.notice = Some(
                 "Wait for the current source check, and fix any problems before running.".into(),
@@ -2066,6 +2067,7 @@ impl Studio {
             &declarations,
             &mut models,
             &available,
+            &mut self.endpoint,
             self.runner.is_some() || self.approval_dialog,
         );
         if let Some(index) = source_index {
@@ -2110,6 +2112,10 @@ impl Studio {
                 } else {
                     Ok(())
                 }
+            }
+            Some(ManagerAction::Models) => {
+                self.model_manager.open(&self.endpoint);
+                Ok(())
             }
             Some(ManagerAction::Compile { launch }) => self.compile_society(launch),
             Some(ManagerAction::Stop) => {

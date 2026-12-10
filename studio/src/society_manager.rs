@@ -119,7 +119,10 @@ fn pretty<T: serde::Serialize>(value: &T) -> String {
 }
 
 fn write_new_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {
-    let parent = path.parent().ok_or("Missing output directory")?;
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     serde_json::to_writer_pretty(&mut file, value).map_err(|e| e.to_string())?;
     file.write_all(b"\n").map_err(|e| e.to_string())?;
@@ -211,6 +214,7 @@ pub enum ManagerAction {
     OpenFiles,
     NewFlow,
     NewLesson,
+    Models,
     Compile { launch: bool },
     Stop,
 }
@@ -289,6 +293,7 @@ pub struct SocietyManager {
     launch: Option<CompileReceipt>,
     section: Option<SectionDraft>,
     confirm_template: bool,
+    bulk_model: String,
     history: History,
     history_receiver: Option<Receiver<HistoryReply>>,
     history_error: Option<String>,
@@ -345,6 +350,7 @@ impl SocietyManager {
         self.launch = None;
         self.section = None;
         self.confirm_template = false;
+        self.bulk_model.clear();
         self.message = None;
         self.history = History::default();
         self.history_error = None;
@@ -548,6 +554,7 @@ impl SocietyManager {
         declarations: &[Declaration],
         agent_models: &mut BTreeMap<String, String>,
         models: &[String],
+        endpoint: &mut String,
         running: bool,
     ) -> Option<ManagerAction> {
         self.poll_work();
@@ -592,6 +599,16 @@ impl SocietyManager {
                     });
                     ui.label(format!("Source: {}", path_label(self.source.as_deref())));
                     ui.label(format!("Flow: {}", path_label(self.flow.as_deref())));
+                    let mut endpoint_changed = false;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Model service");
+                        endpoint_changed = ui.add_enabled(editable, egui::TextEdit::singleline(endpoint).desired_width(260.0)).changed();
+                        if ui.add_enabled(editable, egui::Button::new("Manage models…")).clicked() {
+                            action = Some(ManagerAction::Models);
+                        }
+                    });
+                    ui.weak("All agents use the configured inference server; each can select a different advertised model ID.");
+                    let models = if endpoint_changed { &[] } else { models };
                     ui.horizontal(|ui| {
                         ui.label("Private society database");
                         let changed = ui.add_enabled(editable, egui::TextEdit::singleline(&mut self.database).desired_width(340.0)).changed();
@@ -731,7 +748,27 @@ impl SocietyManager {
             }
             return;
         }
+        if flow.members.len() > 32 || flow.tasks.len() > 32 {
+            ui.colored_label(Color32::from_rgb(165, 55, 45), "The engine supports at most 32 members and 32 tasks. Reduce the definition in the JSON editor.");
+            return;
+        }
         let before = flow.clone();
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Set one model for all assigned agents");
+            egui::ComboBox::from_id_salt("society-bulk-model")
+                .selected_text(if self.bulk_model.is_empty() { "Choose model" } else { self.bulk_model.as_str() })
+                .show_ui(ui, |ui| {
+                    for model in models {
+                        ui.selectable_value(&mut self.bulk_model, model.clone(), model);
+                    }
+                });
+            ui.add(egui::TextEdit::singleline(&mut self.bulk_model).hint_text("Exact model ID"));
+            if ui.add_enabled(!self.bulk_model.trim().is_empty(), egui::Button::new("Apply to all")).clicked() {
+                for agent in flow.members.iter().filter_map(|member| member.agent.as_ref()) {
+                    agent_models.insert(agent.clone(), self.bulk_model.trim().to_owned());
+                }
+            }
+        });
         let mut section = None;
         ui.horizontal(|ui| {
             ui.label("Name");
@@ -836,6 +873,22 @@ impl SocietyManager {
             }
         } else {
             ui.weak("No saved run selected.");
+        }
+        let mut task_states = BTreeMap::new();
+        for event in &self.history.events {
+            match &event.data {
+                JournalAction::Dispatch { task, .. } => { task_states.insert(task.as_str(), "running"); }
+                JournalAction::Verify { task, passed, .. } => { task_states.insert(task.as_str(), if *passed { "accepted" } else { "rejected" }); }
+                JournalAction::Repair { task, .. } => { task_states.insert(task.as_str(), "repair queued"); }
+                _ => {}
+            }
+        }
+        if !task_states.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                for (task, state) in task_states {
+                    ui.label(format!("{task}: {state}"));
+                }
+            });
         }
         egui::CollapsingHeader::new(format!("Journal ({} events)", self.history.events.len()))
             .id_salt("society-event-list")
@@ -1194,8 +1247,10 @@ fn graph(ui: &mut egui::Ui, flow: &Flow) {
         return;
     }
     ui.weak("Dependency layers; actual execution also respects parallelism, one task per member and verification.");
+    let minimum_width = ui.available_width();
+    let minimum_width = if minimum_width.is_finite() { minimum_width.max(0.0) } else { 0.0 };
     egui::ScrollArea::both().id_salt("society-graph").max_height(280.0).show(ui, |ui| {
-        let width = (layers.iter().map(Vec::len).max().unwrap_or(1) as f32 * 155.0 + 12.0).max(ui.available_width());
+        let width = (layers.iter().map(Vec::len).max().unwrap_or(1) as f32 * 155.0 + 12.0).max(minimum_width);
         let height = layers.len() as f32 * 78.0 + 8.0;
         let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
         let mut nodes = BTreeMap::new();
@@ -1279,6 +1334,81 @@ mod tests {
         assert!(flow.tasks[0].inputs.is_empty());
         flow.tasks[0].depends_on.push("verify".into());
         assert!(layers(&flow).is_err());
+    }
+
+    #[test]
+    fn accepted_history_and_export_use_native_evidence_gate() {
+        use camel_audio_runtime::{kernel::society::SocietyRunner, language::Host};
+
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("offline.camel");
+        fs::write(&source, "version \"0.2\"; workflow int Build() { return 42; } workflow bool Verify(int answer) { return answer == 42; }").unwrap();
+        let mut flow = parse_flow(&starter_flow()).unwrap();
+        flow.members.push(Member {
+            id: "builder".into(),
+            role: Role::Builder,
+            parent: Some("supervisor".into()),
+            agent: None,
+            capabilities: Vec::new(),
+            budget: budget(),
+        });
+        flow.tasks = vec![
+            Task {
+                id: "build".into(),
+                member: "builder".into(),
+                entry: "Build".into(),
+                depends_on: Vec::new(),
+                inputs: Vec::new(),
+                budget: budget(),
+                checks: Vec::new(),
+                repair_entry: None,
+                max_repairs: 0,
+            },
+            Task {
+                id: "verify".into(),
+                member: "supervisor".into(),
+                entry: "Verify".into(),
+                depends_on: vec!["build".into()],
+                inputs: vec![Input::FromTask { task: "build".into() }],
+                budget: budget(),
+                checks: Vec::new(),
+                repair_entry: None,
+                max_repairs: 0,
+            },
+        ];
+        flow.publication = serde_json::from_value(serde_json::json!({
+            "source_task": "build",
+            "supervisor_task": "verify",
+            "evidence_tasks": ["verify"],
+            "checks": [
+                {"task": "build", "check": {"id": "answer", "predicate": {"kind": "equals", "pointer": "", "expected": 42}}},
+                {"task": "verify", "check": {"id": "review", "predicate": {"kind": "equals", "pointer": "", "expected": true}}}
+            ]
+        })).unwrap();
+        let database = dir.path().join("society.sqlite");
+        let program = CompiledProgram::load(&source).unwrap();
+        let registry = Registry::compile(&program, flow.clone()).unwrap();
+        let mut runner = SocietyRunner::new(program, registry, Host::default(), SocietyStore::open(&database).unwrap());
+        let report = runner.run().unwrap();
+        assert_eq!(report.status, SocietyStatus::Accepted);
+        let history = inspect_history(&database, Some(report.id.clone())).unwrap();
+        assert_eq!(history.report.unwrap().id, report.id);
+        assert!(history.events.iter().any(|event| matches!(&event.data, JournalAction::Finalize { .. })));
+        let artifact = SocietyStore::open_inspection(&database).unwrap().artifact(&report.id).unwrap();
+        let destination = dir.path().join("verified.json");
+        write_new_json(&destination, &artifact).unwrap();
+        assert!(write_new_json(&destination, &artifact).is_err());
+
+        flow.publication.checks[0].check.predicate = camel_audio_runtime::kernel::society::Predicate::Equals {
+            pointer: String::new(), expected: serde_json::json!(41),
+        };
+        let program = CompiledProgram::load(&source).unwrap();
+        let registry = Registry::compile(&program, flow).unwrap();
+        let mut runner = SocietyRunner::new(program, registry, Host::default(), SocietyStore::open(&database).unwrap());
+        let report = runner.run().unwrap();
+        assert_eq!(report.status, SocietyStatus::Blocked);
+        assert!(SocietyStore::open_inspection(&database).unwrap().artifact(&report.id).is_err());
+        assert!(inspect_history(&database, Some(report.id)).unwrap().report.is_some());
     }
 
     #[test]

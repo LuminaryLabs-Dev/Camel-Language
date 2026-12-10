@@ -1585,3 +1585,21 @@ impl SocietyRunner {
         })
     }
 }
+
+#[cfg(test)]
+mod flow_json_tests {
+    use super::*;
+
+    #[test]
+    fn utf8_bom_is_accepted_but_camel_template_is_not_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("society.flow.json");
+        std::fs::write(&path, b"\xef\xbb\xbf{\"value\":42}").unwrap();
+        let result: Json = read_json(&path).unwrap();
+        assert_eq!(result["value"], 42);
+        std::fs::write(&path, "// Camel workflow").unwrap();
+        let error = read_json::<Json>(&path).unwrap_err().to_string();
+        assert!(error.contains("line 1 column 1"));
+        assert!(error.contains("not Camel source"));
+    }
+}
