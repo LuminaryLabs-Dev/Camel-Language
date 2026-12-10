@@ -1,5 +1,8 @@
 use camel_audio_runtime::{
-    kernel::{RunId, RunService, Store, TrackedRun},
+    kernel::{
+        durable::{DurablePolicy, DurableStore, Reconciliation},
+        JobId, RunId, RunService, Store, TrackedRun,
+    },
     language::{analyze_file, Capability, Engine, Host, Limits, ReplayCassette, Value},
     libraries, LmStudioClient,
 };
@@ -45,10 +48,18 @@ struct Options {
     evaluation_report: Option<PathBuf>,
     kernel_db: Option<PathBuf>,
     capture_result: bool,
+    durable: bool,
+    resume_job: Option<JobId>,
+    enqueue: bool,
+    suspend_ms: Option<u64>,
+    durable_policy: DurablePolicy,
 }
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     build_identity::handle_build_info(&args);
+    if args.first().is_some_and(|s| s == "jobs") {
+        return durable_command(&args[1..]);
+    }
     if args.first().is_some_and(|s| s == "runs") {
         return kernel_command(&args[1..]);
     }
@@ -94,6 +105,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let args = program.parse_arguments(&options.entry, &options.args)?;
+    if options.durable
+        && (options.checkpoint.is_some()
+            || options.resume.is_some()
+            || options.record_cassette.is_some()
+            || options.replay_cassette.is_some()
+            || options.evaluation_report.is_some())
+    {
+        return Err(
+            "durable execution cannot be combined with legacy checkpoint/cassette/report options"
+                .into(),
+        );
+    }
     if options.record_cassette.is_some() && options.replay_cassette.is_some() {
         return Err("--record-cassette and --replay-cassette are mutually exclusive".into());
     }
@@ -137,6 +160,52 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             options.timeout_seconds
         );
     }
+    let limits = Limits {
+        steps: options.steps,
+        tool_calls: options.tool_calls,
+        tokens: options.tokens,
+        deadline: std::time::Duration::from_secs(options.timeout_seconds),
+        ..Limits::default()
+    };
+    if options.durable {
+        let database = options
+            .kernel_db
+            .as_ref()
+            .ok_or("--durable requires an explicit --kernel-db path")?;
+        let store = DurableStore::open(database)?;
+        let engine = Engine::new(program, host).with_limits(limits);
+        let spec = engine.durable_spec(&options.entry, &args, options.durable_policy.clone())?;
+        let id = match options.resume_job {
+            Some(id) => id,
+            None => store.enqueue(&spec)?.id,
+        };
+        eprintln!("Camel durable job ID: {id}");
+        if options.enqueue {
+            println!("{}", serde_json::to_string_pretty(&store.inspect(&id)?)?);
+            return Ok(());
+        }
+        let outcome = engine.run_durable(
+            &store,
+            &id,
+            &options.entry,
+            args,
+            options.durable_policy,
+            options.suspend_ms,
+        )?;
+        if outcome.execution.is_none() {
+            println!("{}", serde_json::to_string_pretty(&outcome.job)?);
+        } else if options.json {
+            println!("{}", serde_json::to_string_pretty(&store.result(&id)?)?);
+        } else if let Some(execution) = outcome.execution {
+            for log in execution.logs {
+                println!("{log}");
+            }
+            if !matches!(execution.value, Value::Null) {
+                println!("{}", execution.value.display());
+            }
+        }
+        return Ok(());
+    }
     let tracked = match &options.kernel_db {
         Some(path) => Some(RunService::open(path)?.start(&mut host)?),
         None => TrackedRun::from_environment(&mut host)?,
@@ -148,13 +217,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(run) = &tracked {
         eprintln!("Camel run ID: {}", run.id());
     }
-    let mut engine = Engine::new(program, host).with_limits(Limits {
-        steps: options.steps,
-        tool_calls: options.tool_calls,
-        tokens: options.tokens,
-        deadline: std::time::Duration::from_secs(options.timeout_seconds),
-        ..Limits::default()
-    });
+    let mut engine = Engine::new(program, host).with_limits(limits);
     if let Some(path) = &options.checkpoint {
         engine = engine.with_checkpoint_file(path);
     }
@@ -265,6 +328,58 @@ fn kernel_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         _ => return Err(usage.into()),
     };
     println!("{}", serde_json::to_string_pretty(&json)?);
+    Ok(())
+}
+
+fn durable_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let usage = "Usage: camel jobs <database> list [limit] | inspect <job-id> | events <job-id> [after] | effects <job-id> | recover <job-id> | cancel <job-id> | result <job-id> | reconcile <job-id> <effect-key> --not-executed --old-worker-stopped | reconcile <job-id> <effect-key> --completed <json-file> --old-worker-stopped";
+    let [database, command, rest @ ..] = args else {
+        return Err(usage.into());
+    };
+    if !Path::new(database).is_file() {
+        return Err("durable database does not exist".into());
+    }
+    let store = DurableStore::open(database)?;
+    let value = match (command.as_str(), rest) {
+        ("list", []) => serde_json::to_value(store.list(100)?)?,
+        ("list", [limit]) => serde_json::to_value(store.list(limit.parse()?)?)?,
+        ("inspect", [id]) => serde_json::to_value(store.inspect(&id.parse()?)?)?,
+        ("events", [id]) => serde_json::to_value(store.events(&id.parse()?, 0, 1000)?)?,
+        ("events", [id, after]) => {
+            serde_json::to_value(store.events(&id.parse()?, after.parse()?, 1000)?)?
+        }
+        ("effects", [id]) => serde_json::to_value(store.effects(&id.parse()?)?)?,
+        ("recover", [id]) => serde_json::to_value(store.recover(&id.parse()?)?)?,
+        ("cancel", [id]) => serde_json::to_value(store.request_cancel(&id.parse()?)?)?,
+        ("result", [id]) => store.result(&id.parse()?)?,
+        ("reconcile", [id, key, decision, confirmation])
+            if decision == "--not-executed" && confirmation == "--old-worker-stopped" =>
+        {
+            serde_json::to_value(store.reconcile(
+                &id.parse()?,
+                key,
+                Reconciliation::NotExecuted,
+                true,
+            )?)?
+        }
+        ("reconcile", [id, key, decision, path, confirmation])
+            if decision == "--completed" && confirmation == "--old-worker-stopped" =>
+        {
+            let file = std::fs::File::open(path)?;
+            if file.metadata()?.len() > 16 * 1024 * 1024 {
+                return Err("reconciliation input exceeds 16 MiB".into());
+            }
+            let result = serde_json::from_reader(file)?;
+            serde_json::to_value(store.reconcile(
+                &id.parse()?,
+                key,
+                Reconciliation::Completed(result),
+                true,
+            )?)?
+        }
+        _ => return Err(usage.into()),
+    };
+    println!("{}", serde_json::to_string_pretty(&value)?);
     Ok(())
 }
 
@@ -551,6 +666,11 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         evaluation_report: None,
         kernel_db: None,
         capture_result: false,
+        durable: false,
+        resume_job: None,
+        enqueue: false,
+        suspend_ms: None,
+        durable_policy: DurablePolicy::default(),
     };
     let mut i = start + 1;
     while i < args.len() {
@@ -562,6 +682,11 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             "--json" => o.json = true,
             "--trace" => o.trace = true,
             "--capture-result" => o.capture_result = true,
+            "--durable" => o.durable = true,
+            "--enqueue" => {
+                o.durable = true;
+                o.enqueue = true;
+            }
             "--lm" => {}
             "--until-enter" => o.seconds = Some(None),
             "--workflow"
@@ -576,6 +701,11 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             | "--record-cassette"
             | "--replay-cassette"
             | "--evaluation-report"
+            | "--resume-job"
+            | "--suspend-ms"
+            | "--lease-ms"
+            | "--max-attempts"
+            | "--retry-delay-ms"
             | "--kernel-db" => {
                 let flag = &args[i];
                 i += 1;
@@ -631,6 +761,36 @@ fn options(args: Vec<String>) -> Result<Options, String> {
                     "--replay-cassette" => o.replay_cassette = Some(PathBuf::from(value)),
                     "--evaluation-report" => o.evaluation_report = Some(PathBuf::from(value)),
                     "--kernel-db" => o.kernel_db = Some(PathBuf::from(value)),
+                    "--resume-job" => {
+                        o.durable = true;
+                        o.resume_job = Some(value.parse().map_err(|_| "invalid durable job ID")?);
+                    }
+                    "--suspend-ms" => {
+                        o.durable = true;
+                        o.suspend_ms = Some(
+                            value
+                                .parse()
+                                .map_err(|_| "--suspend-ms requires milliseconds")?,
+                        );
+                    }
+                    "--lease-ms" => {
+                        o.durable = true;
+                        o.durable_policy.lease_ms = value
+                            .parse()
+                            .map_err(|_| "--lease-ms requires milliseconds")?;
+                    }
+                    "--max-attempts" => {
+                        o.durable = true;
+                        o.durable_policy.max_attempts = value
+                            .parse()
+                            .map_err(|_| "--max-attempts requires a positive integer")?;
+                    }
+                    "--retry-delay-ms" => {
+                        o.durable = true;
+                        o.durable_policy.retry_delay_ms = value
+                            .parse()
+                            .map_err(|_| "--retry-delay-ms requires milliseconds")?;
+                    }
                     _ => unreachable!(),
                 }
             }
@@ -649,6 +809,13 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         }
         i += 1;
     }
+    if o.enqueue && o.resume_job.is_some() {
+        return Err("--enqueue cannot be combined with --resume-job".into());
+    }
+    if o.durable && o.check {
+        return Err("durable execution requires run, not check".into());
+    }
+    o.durable_policy.wall_timeout_ms = o.timeout_seconds * 1000;
     Ok(o)
 }
 fn help() {
@@ -665,6 +832,8 @@ fn help() {
   camel record <file.camel> [--seconds N|--until-enter] [--save-recording path] [--approve microphone] -- [arguments]
   camel run <file.camel> --kernel-db <database> [--capture-result] -- [arguments]
   camel runs <database> <list|inspect|events|follow|cancel|artifacts|export|backup|restore> ...
+  camel run <file.camel> --durable --kernel-db <database> [--enqueue|--resume-job <job-id>] [--suspend-ms N] -- [arguments]
+  camel jobs <database> <list|inspect|events|effects|recover|cancel|result|reconcile> ...
   camel --gui [file.camel]
   camel --update [extracted-distribution-folder]
   camel library [list|search <query>|install <name>|update <name>|remove <name>] [--catalog <path-or-url>]
@@ -685,6 +854,12 @@ continues from the cassette position saved in the checkpoint.
 --kernel-db <path> opts into the local SQLite journal; CAMEL_KERNEL_DB enables the same journal for Studio.
 --capture-result explicitly retains sensitive JSON result bytes (up to one MiB); otherwise only metadata is stored.
 Use camel runs <database> for run inspection, ordered event pages, cancellation and backup/restore.
+--durable explicitly opts into sensitive checkpoint, effect receipt and final result retention.
+Use the same source, arguments, approvals, model configuration and limits with --resume-job.
+--suspend-ms waits at the next explicit checkpoint; 0 suspends without a timed delay.
+--lease-ms, --max-attempts, --retry-delay-ms and --timeout-seconds define persistent recovery policy.
+Uncertain external effects block recovery until an operator reconciles the outcome.
+Use camel jobs <database> for logical job status and effect receipt inspection.
 --gui launches Camel Studio; set CAMEL_STUDIO_PATH to select its executable.
 --update opens setup from a local extracted distribution (defaults to the current folder); it does not use the internet.
 The camel-audio-runtime executable is an alias for this same interpreter."#

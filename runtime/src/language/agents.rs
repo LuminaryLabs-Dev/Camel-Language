@@ -33,7 +33,24 @@ impl Context {
             self.shared.host.require_approval(capability, site)?;
         }
         let mut operation = Operation::begin(&self.shared.host, "tool", name, &handler, site);
-        let value = if let Some(cassette) = &self.shared.host.cassette {
+        let value = if self.shared.durable.is_some() {
+            let input = json!({
+                "handler": handler,
+                "capability": capability.name(),
+                "args": args.iter().map(|value| value.to_json(site)).collect::<Result<Vec<_>>>()?
+            });
+            let result = self
+                .durable_exchange("tool", &input, capability == Capability::Pure, site, |_| {
+                    self.shared
+                        .host
+                        .tools
+                        .invoke(&handler, &args, &self.shared.compiled.root, site)
+                        .and_then(|value| value.to_json(site))
+                        .map_err(|error| error.to_string())
+                })?
+                .map_err(|error| Error::at(site, error))?;
+            Value::from_json(result)
+        } else if let Some(cassette) = &self.shared.host.cassette {
             let input = json!({
                 "handler": handler,
                 "args": args.iter().map(|value| value.to_json(site)).collect::<Result<Vec<_>>>()?
@@ -198,7 +215,17 @@ impl Context {
                     &format!("turn {}, attempt {}", turn + 1, attempt + 1),
                     site,
                 );
-                let completion = if let Some(cassette) = &cassette {
+                let completion = if self.shared.durable.is_some() {
+                    let input = payload.clone();
+                    self.durable_exchange("model", &input, false, site, |remaining| {
+                        let requested = payload["max_tokens"].as_u64().unwrap_or(remaining);
+                        payload["max_tokens"] = requested.min(remaining).into();
+                        provider
+                            .as_ref()
+                            .ok_or_else(|| "no model provider configured".to_string())?
+                            .complete(payload)
+                    })?
+                } else if let Some(cassette) = &cassette {
                     cassette.exchange("model", payload.clone(), || {
                         provider
                             .as_ref()

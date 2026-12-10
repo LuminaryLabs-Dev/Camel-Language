@@ -257,3 +257,64 @@ fn real_worker_and_cli_share_persistent_kernel_events() {
     assert!(messages.iter().any(|message| matches!(message, Message::Event { data: camel_audio_runtime::language::ExecutionEvent::Log { text } } if text.contains(records[0].id.as_str()))));
     assert!(!store.artifacts(&records[0].id).unwrap()[0].content_captured);
 }
+
+#[test]
+fn studio_worker_suspends_and_resumes_the_shared_durable_job() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("durable.camel");
+    let db = dir.path().join("jobs.sqlite");
+    let cancel = dir.path().join("cancel.flag");
+    std::fs::write(
+        &source,
+        "workflow int Main() { int n=21; checkpoint(\"saved\"); return n*2; }",
+    )
+    .unwrap();
+    std::fs::write(&cancel, "0").unwrap();
+    let worker = |options: serde_json::Value| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_camel-studio"))
+            .arg("--worker")
+            .arg(&source)
+            .args(["Main", "[]"])
+            .arg(&cancel)
+            .args(["{}", "[]"])
+            .arg(options.to_string())
+            .env("CAMEL_LM_ENDPOINT", "http://127.0.0.1:1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Message>(line).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let first =
+        worker(serde_json::json!({"durable":{"database":db,"resume_job":null,"suspend_ms":0}}));
+    let id = first
+        .iter()
+        .find_map(|message| match message {
+            Message::Result { value } if value["status"] == "suspended" => {
+                value["durable_job"].as_str()
+            }
+            _ => None,
+        })
+        .expect("suspended result must contain stable job ID")
+        .to_owned();
+    let second =
+        worker(serde_json::json!({"durable":{"database":db,"resume_job":id,"suspend_ms":null}}));
+    assert!(second
+        .iter()
+        .any(|message| matches!(message,Message::Result{value} if value==42)));
+    let store = camel_audio_runtime::kernel::durable::DurableStore::open(&db).unwrap();
+    let record = store.inspect(&id.parse().unwrap()).unwrap();
+    assert_eq!(record.generation, 2);
+    assert_eq!(
+        record.status,
+        camel_audio_runtime::kernel::durable::JobStatus::Succeeded
+    );
+    assert_eq!(store.result(&record.id).unwrap()["value"], 42);
+}

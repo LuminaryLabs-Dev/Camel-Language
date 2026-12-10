@@ -100,6 +100,7 @@ macro_rules! identity {
 }
 
 identity!(RunId, "run_v1_");
+identity!(JobId, "job_v1_");
 identity!(TaskId, "task_v1_");
 identity!(AgentId, "agent_v1_");
 identity!(EffectId, "effect_v1_");

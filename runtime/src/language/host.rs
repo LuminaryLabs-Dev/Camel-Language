@@ -238,6 +238,12 @@ pub struct ProviderCapabilities {
     pub token_usage: bool,
 }
 pub trait ModelProvider: Send + Sync {
+    /// Stable, non-secret provider configuration identity for durable execution.
+    /// Custom providers must explicitly opt in; ordinary runs are unchanged.
+    fn durable_identity(&self) -> Option<String> {
+        None
+    }
+
     /// Advertise features before a run sends a request that depends on them.
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
@@ -252,6 +258,10 @@ pub trait ModelProvider: Send + Sync {
     ) -> std::result::Result<serde_json::Value, String>;
 }
 impl ModelProvider for LmStudioClient {
+    fn durable_identity(&self) -> Option<String> {
+        Some(crate::kernel::durable::digest(self.endpoint.as_bytes()))
+    }
+
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
             tool_calls: true,
