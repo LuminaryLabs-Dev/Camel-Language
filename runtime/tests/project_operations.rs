@@ -111,9 +111,7 @@ fn overdue_schedule_coalesces_and_paused_project_does_not_dispatch() {
     let next = store.inspect(&project.id).unwrap().next_due_ms.unwrap();
     assert!(next > pass.started_ms);
     assert_eq!(next % 86_400_000, 0);
-    assert!(store
-        .set_state(&project.id, ProjectState::Retired)
-        .is_err());
+    assert!(store.set_state(&project.id, ProjectState::Retired).is_err());
     store.release(&project.id, &pass.id).unwrap();
     store.set_state(&project.id, ProjectState::Retired).unwrap();
     assert_eq!(store.claim(&project.id, 120_000).unwrap(), Claim::Inactive);

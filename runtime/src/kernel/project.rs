@@ -319,7 +319,9 @@ impl ProjectStore {
             )
             .map_err(db)?;
         let ids = statement
-            .query_map(params![id.as_str(), after, limit], |row| row.get::<_, String>(0))
+            .query_map(params![id.as_str(), after, limit], |row| {
+                row.get::<_, String>(0)
+            })
             .map_err(db)?;
         ids.map(|value| read_pass(&conn, id, &value.map_err(db)?.parse()?))
             .collect()
@@ -482,12 +484,7 @@ fn abandon_in(
     close_pass(conn, &record, "abandoned", now)
 }
 
-fn claim_in(
-    conn: &Connection,
-    id: &ProjectId,
-    lease_ms: u64,
-    now: u64,
-) -> KernelResult<Claim> {
+fn claim_in(conn: &Connection, id: &ProjectId, lease_ms: u64, now: u64) -> KernelResult<Claim> {
     require_enabled(conn)?;
     let project = read_project(conn, id)?;
     if let Some(pass) = open_pass(conn, id)? {
