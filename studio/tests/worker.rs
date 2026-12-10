@@ -319,33 +319,64 @@ fn studio_worker_suspends_and_resumes_the_shared_durable_job() {
     assert_eq!(store.result(&record.id).unwrap()["value"], 42);
 }
 
-
 #[test]
 fn studio_worker_uses_scoped_memory_without_owner_authority() {
-    use camel_audio_runtime::kernel::memory::{AgentConfig,Credential,MemoryDraft,MemoryKind,MemoryStore};
-    let dir=tempfile::tempdir().unwrap();
-    let database=dir.path().join("memory.sqlite");
-    let memory=MemoryStore::open(&database).unwrap();
-    let owner=memory.create_scope("fixture","studio").unwrap();
-    let credential=Credential::parse(&owner.token).unwrap();
-    let agent=memory.create_agent(&credential,&AgentConfig::new("BuildDoctor",None)).unwrap().id;
-    let worker=memory.issue_agent(&credential,&agent).unwrap();
-    let record=memory.remember(&credential,&agent,&MemoryDraft{kind:MemoryKind::Procedural,text:"checksum repair".into(),ttl_ms:None,links:vec![]}).unwrap();
-    let source=dir.path().join("scoped.camel");
-    let cancel=dir.path().join("cancel.flag");
-    std::fs::write(&source,r#"tool object[] Recall(string query, bool verifiedOnly, int limit, int contextBudget) { handler = "memory.recall"; } workflow object[] Main() { return Recall("checksum",false,8,4096); }"#).unwrap();
-    std::fs::write(&cancel,"0").unwrap();
-    let invoke=|token:&str,approvals:&str|{
-        std::process::Command::new(env!("CARGO_BIN_EXE_camel-studio"))
-            .arg("--worker").arg(&source).args(["Main","[]"]).arg(&cancel).args(["{}",approvals])
-            .arg(serde_json::json!({"memory_database":database}).to_string())
-            .env("CAMEL_MEMORY_TOKEN",token).env("CAMEL_LM_ENDPOINT","http://127.0.0.1:1")
-            .output().unwrap()
+    use camel_audio_runtime::kernel::memory::{
+        AgentConfig, Credential, MemoryDraft, MemoryKind, MemoryStore,
     };
-    let output=invoke(&worker.token,r#"["memory-read"]"#);
-    assert!(output.status.success(),"{}",String::from_utf8_lossy(&output.stdout));
-    let messages:Vec<Message>=String::from_utf8(output.stdout).unwrap().lines().map(|line|serde_json::from_str(line).unwrap()).collect();
-    assert!(messages.iter().any(|m|matches!(m,Message::Result{value} if value[0]["record"]["id"]==record.id.as_str())));
-    assert!(!invoke(&owner.token,r#"["memory-read"]"#).status.success());
-    assert!(!invoke(&worker.token,"[]").status.success());
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("memory.sqlite");
+    let memory = MemoryStore::open(&database).unwrap();
+    let owner = memory.create_scope("fixture", "studio").unwrap();
+    let credential = Credential::parse(&owner.token).unwrap();
+    let agent = memory
+        .create_agent(&credential, &AgentConfig::new("BuildDoctor", None))
+        .unwrap()
+        .id;
+    let worker = memory.issue_agent(&credential, &agent).unwrap();
+    let record = memory
+        .remember(
+            &credential,
+            &agent,
+            &MemoryDraft {
+                kind: MemoryKind::Procedural,
+                text: "checksum repair".into(),
+                ttl_ms: None,
+                links: vec![],
+            },
+        )
+        .unwrap();
+    let source = dir.path().join("scoped.camel");
+    let cancel = dir.path().join("cancel.flag");
+    std::fs::write(&source,r#"tool object[] Recall(string query, bool verifiedOnly, int limit, int contextBudget) { handler = "memory.recall"; } workflow object[] Main() { return Recall("checksum",false,8,4096); }"#).unwrap();
+    std::fs::write(&cancel, "0").unwrap();
+    let invoke = |token: &str, approvals: &str| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_camel-studio"))
+            .arg("--worker")
+            .arg(&source)
+            .args(["Main", "[]"])
+            .arg(&cancel)
+            .args(["{}", approvals])
+            .arg(serde_json::json!({"memory_database":database}).to_string())
+            .env("CAMEL_MEMORY_TOKEN", token)
+            .env("CAMEL_LM_ENDPOINT", "http://127.0.0.1:1")
+            .output()
+            .unwrap()
+    };
+    let output = invoke(&worker.token, r#"["memory-read"]"#);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let messages: Vec<Message> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(messages.iter().any(
+        |m| matches!(m,Message::Result{value} if value[0]["record"]["id"]==record.id.as_str())
+    ));
+    assert!(!invoke(&owner.token, r#"["memory-read"]"#).status.success());
+    assert!(!invoke(&worker.token, "[]").status.success());
 }

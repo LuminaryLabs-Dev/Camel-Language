@@ -160,11 +160,19 @@ fn execute_inner(
             cassette,
             ..Host::default()
         };
-        if let Some(database)=&artifacts.memory_database {
-            use camel_audio_runtime::kernel::memory::{Credential,MemoryStore};
-            if !database.is_file(){return Err(Error::at(&site,"memory database must already be provisioned"));}
-            let session=MemoryStore::open(database).and_then(|store|store.bind(Credential::from_environment()?)).map_err(|e|Error::at(&site,e.to_string()))?;
-            host.bind_memory(session).map_err(|e|Error::at(&site,e.to_string()))?;
+        if let Some(database) = &artifacts.memory_database {
+            use camel_audio_runtime::kernel::memory::{Credential, MemoryStore};
+            if !database.is_file() {
+                return Err(Error::at(
+                    &site,
+                    "memory database must already be provisioned",
+                ));
+            }
+            let session = MemoryStore::open(database)
+                .and_then(|store| store.bind(Credential::from_environment()?))
+                .map_err(|e| Error::at(&site, e.to_string()))?;
+            host.bind_memory(session)
+                .map_err(|e| Error::at(&site, e.to_string()))?;
         }
         if let Some(durable) = &artifacts.durable {
             let store = DurableStore::open(&durable.database)

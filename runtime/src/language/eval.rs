@@ -143,7 +143,9 @@ impl Engine {
             .approved_capabilities
             .as_ref()
             .map(|set| set.iter().map(|cap| cap.name()).collect::<Vec<_>>());
-        if let Some(memory)=&self.host.memory {memory.ensure_current()?;}
+        if let Some(memory) = &self.host.memory {
+            memory.ensure_current()?;
+        }
         let configuration = serde_json::json!({
             "runtime": env!("CARGO_PKG_VERSION"),
             "root": self.compiled.root,
@@ -273,11 +275,20 @@ impl Engine {
         self.compiled.entry_parameters(entry)?;
         let fingerprint = self.compiled.fingerprint();
         let site = self.compiled.program.functions[entry].site.clone();
-        if let Some(memory)=&self.host.memory {
-            if self.durable.is_none() && (self.checkpoint_path.is_some()||self.resume_path.is_some()||self.host.cassette.is_some()){
-                return Err(Error::at(&site,"scoped memory requires durable mode for checkpoint/replay"));
+        if let Some(memory) = &self.host.memory {
+            if self.durable.is_none()
+                && (self.checkpoint_path.is_some()
+                    || self.resume_path.is_some()
+                    || self.host.cassette.is_some())
+            {
+                return Err(Error::at(
+                    &site,
+                    "scoped memory requires durable mode for checkpoint/replay",
+                ));
             }
-            memory.ensure_current().map_err(|e|Error::at(&site,e.to_string()))?;
+            memory
+                .ensure_current()
+                .map_err(|e| Error::at(&site, e.to_string()))?;
         }
         let resume: Option<Checkpoint> = if let Some(session) = &self.durable {
             session
@@ -413,8 +424,10 @@ impl Engine {
                 }
             }
         }
-        if let Some(memory)=&self.host.memory{
-            memory.ensure_current().map_err(|e|durable_error(&site,e))?;
+        if let Some(memory) = &self.host.memory {
+            memory
+                .ensure_current()
+                .map_err(|e| durable_error(&site, e))?;
         }
         operation.success = result.is_ok();
         Ok(Execution {
@@ -527,8 +540,10 @@ impl Context {
             .durable
             .as_ref()
             .ok_or_else(|| Error::at(site, "durable session missing"))?;
-        if let Some(memory)=&self.shared.host.memory {
-            memory.ensure_current().map_err(|e|durable_error(site,e))?;
+        if let Some(memory) = &self.shared.host.memory {
+            memory
+                .ensure_current()
+                .map_err(|e| durable_error(site, e))?;
         }
         let key = self.next_effect_key();
         session
@@ -1235,8 +1250,8 @@ impl Context {
                     return Err(Error::at(s, "env expects name and optional default"));
                 }
                 let name = args[0].text(s)?;
-                if name.eq_ignore_ascii_case("CAMEL_MEMORY_TOKEN"){
-                    return Err(Error::at(s,"memory credential is host-only"));
+                if name.eq_ignore_ascii_case("CAMEL_MEMORY_TOKEN") {
+                    return Err(Error::at(s, "memory credential is host-only"));
                 }
                 let default = args.get(1).cloned().unwrap_or(Value::String(String::new()));
                 if self.shared.durable.is_some() {

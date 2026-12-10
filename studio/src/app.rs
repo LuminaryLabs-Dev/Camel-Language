@@ -669,13 +669,21 @@ impl Studio {
         } else {
             None
         };
-        let memory_database=if self.memory_enabled {
-            if self.memory_database.trim().is_empty() || self.resume_checkpoint || !checkpoint.is_empty() || self.replay_cassette || !cassette.is_empty() || !self.evaluation_report_path.trim().is_empty(){
+        let memory_database = if self.memory_enabled {
+            if self.memory_database.trim().is_empty()
+                || self.resume_checkpoint
+                || !checkpoint.is_empty()
+                || self.replay_cassette
+                || !cassette.is_empty()
+                || !self.evaluation_report_path.trim().is_empty()
+            {
                 self.notice=Some("Enter a provisioned memory database and clear legacy checkpoint/cassette options.".into());
                 return;
             }
             Some(PathBuf::from(self.memory_database.trim()))
-        }else{None};
+        } else {
+            None
+        };
         let artifacts = RunArtifacts {
             memory_database,
             durable,
