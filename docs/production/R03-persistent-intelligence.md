@@ -76,3 +76,7 @@ Possible future declaration: memory BuildDoctorMemory { scope = host; recall = v
 - CLI and real Studio worker share binding and approvals. Existing R01 and 33-boundary R02 tests and distribution lifecycle remain mandatory.
 
 Hosted evidence must be attached before acceptance, merge or publication. No live inference quality claims.
+
+### R03 candidate accepted and merged
+
+PR #15's head `423d96af40b202508f03373b492d0b007591a19b` passed [runtime and Studio](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48438800875), [library manager](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48438800874), and [distribution](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48438801286). Merged as [3aeedc2](https://github.com/LuminaryLabs-Dev/Camel-Language/commit/3aeedc2937fcae36204a0e0c02ceb4076b28dddb). Exact-main [runtime](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48441519795), [library](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48441519800), [distribution](https://github.com/LuminaryLabs-Dev/Camel-Language/actions/runs/48441519816) remain the required baseline evidence. Complete or explicitly reconcile version-bound 0.4.0 durable jobs before changing runtime versions.
