@@ -367,7 +367,7 @@ impl MemoryStore {
         self.access(c,|tx,g|append_history(tx,g,id,reference))
     }
     pub fn propose(&self,c:&Credential,id:&AgentId,draft:&MemoryDraft)->KernelResult<MemoryRecord>{
-        self.access(c,|tx,g|insert(tx,g,id,draft,false))
+        self.access(c,|tx,g|{if g.agent.is_none(){return Err(denied());}insert(tx,g,id,draft,false)})
     }
     pub fn remember(&self,c:&Credential,id:&AgentId,draft:&MemoryDraft)->KernelResult<MemoryRecord>{
         self.access(c,|tx,g|{g.owner()?;insert(tx,g,id,draft,true)})
@@ -563,6 +563,31 @@ fn fit(candidates:Vec<MemoryHit>,limit:u32,budget:u32)->KernelResult<Vec<MemoryH
 pub trait EmbeddingAdapter {
     fn embed(&self,text:&str)->KernelResult<Vec<f32>>;
 }
+/// The exact scope/configuration and retrieved citations accompanying an
+/// agent response. These are retrieval evidence, not proof of model claims.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentMemoryEvidence {
+    pub agent_id:AgentId,
+    pub scope_id:ScopeId,
+    pub config_revision:u64,
+    pub state_revision:u64,
+    pub citations:Vec<MemoryCitation>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AgentContext {
+    pub agent_id:AgentId,
+    pub scope_id:ScopeId,
+    pub config_revision:u64,
+    pub state_revision:u64,
+    pub state:Option<Json>,
+    pub memories:Vec<MemoryHit>,
+}
+impl AgentContext {
+    pub fn evidence(&self)->AgentMemoryEvidence {
+        AgentMemoryEvidence{agent_id:self.agent_id.clone(),scope_id:self.scope_id.clone(),config_revision:self.config_revision,state_revision:self.state_revision,citations:self.memories.iter().map(|hit|MemoryCitation::from(&hit.record)).collect()}
+    }
+}
 #[derive(Clone)]
 pub struct MemorySession {
     store:MemoryStore,
@@ -583,6 +608,28 @@ impl MemorySession {
     pub fn propose(&self,draft:&MemoryDraft)->KernelResult<MemoryRecord>{self.access(|tx,g,id|insert(tx,g,id,draft,false))}
     pub fn save_state(&self,expected:u64,value:&Json)->KernelResult<AgentRecord>{self.access(|tx,g,id|save_state(tx,g,id,expected,value))}
     pub fn append_history(&self,reference:&HistoryRef)->KernelResult<HistoryRecord>{self.access(|tx,g,id|append_history(tx,g,id,reference))}
+    pub fn assemble(&self,query:&str)->KernelResult<AgentContext>{
+        self.access(|tx,g,id|{
+            let agent=read_agent(tx,g,id)?;
+            let mut end=query.len().min(2048);
+            while !query.is_char_boundary(end){end-=1;}
+            let request=RecallQuery{query:query[..end].into(),kinds:vec![],verified_only:true,limit:agent.config.context_items,context_budget:agent.config.context_bytes};
+            let mut context=AgentContext{agent_id:agent.id.clone(),scope_id:agent.scope_id.clone(),config_revision:agent.config_revision,state_revision:agent.state_revision,state:None,memories:vec![]};
+            let budget=agent.config.context_bytes as usize;
+            if json(&context)?.len()>budget{return Err(err(ErrorClass::Budget,"context envelope exceeds configured budget"));}
+            // Prioritize evidence. Oversized records are skipped, not truncated,
+            // because truncation can change their meaning.
+            for hit in recall(tx,g,id,&request)?{
+                context.memories.push(hit);
+                if json(&context)?.len()>budget{context.memories.pop();}
+            }
+            if !agent.state.is_null(){
+                context.state=Some(agent.state);
+                if json(&context)?.len()>budget{context.state=None;}
+            }
+            Ok(context)
+        })
+    }
     pub fn recall_ranked(&self,query:&RecallQuery,adapter:&dyn EmbeddingAdapter)->KernelResult<Vec<MemoryHit>>{
         let mut candidates=self.recall(query)?;
         let vector=adapter.embed(&query.query)?;

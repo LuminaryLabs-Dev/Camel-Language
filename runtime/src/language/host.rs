@@ -282,6 +282,8 @@ pub enum Capability {
     Pure,
     FileRead,
     FileWrite,
+    MemoryRead,
+    MemoryWrite,
     Network,
     Shell,
     Model,
@@ -530,6 +532,7 @@ pub struct Host {
     pub observer: Option<Observer>,
     pub cancellation: CancellationToken,
     pub cassette: Option<ReplayCassette>,
+    pub memory: Option<crate::kernel::memory::MemorySession>,
 }
 impl Default for Host {
     fn default() -> Self {
@@ -544,11 +547,70 @@ impl Default for Host {
             observer: None,
             cancellation: CancellationToken::default(),
             cassette: None,
+            memory: None,
         }
     }
 }
 
 impl Host {
+    /// Install only an already scoped, agent-only session. The credential
+    /// never becomes a Camel value, tool argument, event or model message.
+    pub fn bind_memory(&mut self, session: crate::kernel::memory::MemorySession) -> crate::kernel::KernelResult<()> {
+        use crate::kernel::{ErrorClass, KernelError, memory::{HistoryRef, MemoryDraft, RecallQuery}};
+        if self.memory.is_some() || self.cassette.is_some() {
+            return Err(KernelError::new(ErrorClass::InvalidInput,"memory binding already present or legacy cassette enabled"));
+        }
+        session.ensure_current()?;
+        let mut tools=self.tools.clone();
+        fn encode<T: serde::Serialize>(value:T,site:&Site)->Result<Value>{
+            serde_json::to_value(value).map(Value::from_json).map_err(|e|Error::at(site,e.to_string()))
+        }
+        fn memory_error(site:&Site,error:crate::kernel::KernelError)->Error {
+            Error::at(site,error.to_string())
+        }
+        let read=session.clone();
+        tools.register("memory.recall",Capability::MemoryRead,move |args,_,site|{
+            count(args,4,site)?;
+            let query=RecallQuery{
+                query:args[0].text(site)?,
+                verified_only:args[1].boolean(site)?,
+                limit:u32::try_from(args[2].integer(site)?).map_err(|_|Error::at(site,"invalid recall limit"))?,
+                context_budget:u32::try_from(args[3].integer(site)?).map_err(|_|Error::at(site,"invalid recall context budget"))?,
+                kinds:vec![],
+            };
+            encode(read.recall(&query).map_err(|e|memory_error(site,e))?,site)
+        }).map_err(|e|KernelError::new(ErrorClass::Conflict,e))?;
+        let write=session.clone();
+        tools.register("memory.propose",Capability::MemoryWrite,move |args,_,site|{
+            count(args,1,site)?;
+            let draft:MemoryDraft=serde_json::from_value(args[0].to_json(site)?).map_err(|_|Error::at(site,"invalid typed memory proposal"))?;
+            encode(write.propose(&draft).map_err(|e|memory_error(site,e))?,site)
+        }).map_err(|e|KernelError::new(ErrorClass::Conflict,e))?;
+        let state=session.clone();
+        tools.register("memory.state",Capability::MemoryRead,move |args,_,site|{
+            count(args,0,site)?;
+            let record=state.agent().map_err(|e|memory_error(site,e))?;
+            encode(serde_json::json!({"agent_id":record.id,"revision":record.state_revision,"value":record.state}),site)
+        }).map_err(|e|KernelError::new(ErrorClass::Conflict,e))?;
+        let save=session.clone();
+        tools.register("memory.save_state",Capability::MemoryWrite,move |args,_,site|{
+            count(args,2,site)?;
+            let revision=u64::try_from(args[0].integer(site)?).map_err(|_|Error::at(site,"invalid state revision"))?;
+            let value=args[1].to_json(site)?;
+            let record=save.save_state(revision,&value).map_err(|e|memory_error(site,e))?;
+            encode(serde_json::json!({"agent_id":record.id,"revision":record.state_revision,"value":record.state}),site)
+        }).map_err(|e|KernelError::new(ErrorClass::Conflict,e))?;
+        let history=session.clone();
+        tools.register("memory.append_history",Capability::MemoryWrite,move |args,_,site|{
+            count(args,1,site)?;
+            let reference:HistoryRef=serde_json::from_value(args[0].to_json(site)?).map_err(|_|Error::at(site,"invalid history reference"))?;
+            encode(history.append_history(&reference).map_err(|e|memory_error(site,e))?,site)
+        }).map_err(|e|KernelError::new(ErrorClass::Conflict,e))?;
+        self.tools=tools;
+        self.memory=Some(session);
+        Ok(())
+    }
+
     pub(crate) fn require_approval(&self, capability: Capability, site: &Site) -> Result<()> {
         // Approval gates external effects. Pure handlers are trusted registrations;
         // agent policy, argument checks and tool budgets still apply independently.
@@ -578,6 +640,8 @@ impl Capability {
             Self::Pure => "pure",
             Self::FileRead => "file-read",
             Self::FileWrite => "file-write",
+            Self::MemoryRead => "memory-read",
+            Self::MemoryWrite => "memory-write",
             Self::Network => "network",
             Self::Shell => "shell",
             Self::Model => "model",
@@ -589,6 +653,8 @@ impl Capability {
         Some(match name {
             "file-read" => Self::FileRead,
             "file-write" => Self::FileWrite,
+            "memory-read" => Self::MemoryRead,
+            "memory-write" => Self::MemoryWrite,
             "network" => Self::Network,
             "shell" => Self::Shell,
             "model" => Self::Model,

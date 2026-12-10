@@ -189,11 +189,15 @@ fn ensure_depth(p: &Program, ty: &Type, v: &Value, site: &Site, depth: usize) ->
                         "sourceFingerprint",
                         "tools",
                     ];
-                    if fields.keys().map(String::as_str).ne(expected) {
+                    if fields.keys().map(String::as_str).filter(|key|*key!="memory").ne(expected) {
                         return Err(Error::at(
                             site,
                             "EvidenceProvenance requires its declared fields",
                         ));
+                    }
+                    if let Some(memory)=fields.get("memory"){
+                        serde_json::from_value::<crate::kernel::memory::AgentMemoryEvidence>(memory.to_json(site)?)
+                            .map_err(|_|Error::at(site,"invalid memory evidence envelope"))?;
                     }
                     for key in ["agent", "model", "file", "sourceFingerprint"] {
                         ensure_depth(p, &Type::named("string"), &fields[key], site, depth + 1)?;
