@@ -81,6 +81,151 @@ struct Argument {
     default: Option<String>,
     use_default: bool,
 }
+fn literal_argument_default(ty: &str, source: &str) -> Option<String> {
+    if ty == "string" {
+        serde_json::from_str::<String>(source).ok()
+    } else {
+        serde_json::from_str::<serde_json::Value>(source)
+            .ok()
+            .map(|_| source.to_owned())
+    }
+}
+
+impl Argument {
+    fn reset(&mut self) {
+        if let Some(default) = &self.default {
+            self.text = literal_argument_default(&self.ty, default).unwrap_or_default();
+            self.use_default = true;
+        }
+    }
+
+    fn set_override(&mut self, value: String) {
+        self.text = value;
+        self.use_default = false;
+    }
+
+    fn stepped_integer(&self, delta: i64) -> Option<i64> {
+        self.text.parse::<i64>().ok()?.checked_add(delta)
+    }
+
+    fn step_integer(&mut self, delta: i64) {
+        if let Some(value) = self.stepped_integer(delta) {
+            self.set_override(value.to_string());
+        }
+    }
+
+    fn edit_text(&mut self, ui: &mut egui::Ui, width: f32, hint: &str) {
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut self.text)
+                .desired_width(width)
+                .hint_text(hint),
+        );
+        if response.changed() {
+            self.use_default = false;
+        }
+    }
+
+    fn show(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(&self.name);
+            ui.weak(display_type(&self.ty));
+        });
+        let dynamic_default = self.use_default
+            && self
+                .default
+                .as_deref()
+                .is_some_and(|d| literal_argument_default(&self.ty, d).is_none());
+        match self.ty.as_str() {
+            "int" => {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(self.stepped_integer(-1).is_some(), egui::Button::new("−"))
+                        .on_hover_text("Decrease by 1")
+                        .clicked()
+                    {
+                        self.step_integer(-1);
+                    }
+                    let width = (ui.available_width() - 34.0).max(24.0);
+                    let hint = if dynamic_default {
+                        "Default at run"
+                    } else {
+                        "Whole number"
+                    };
+                    self.edit_text(ui, width, hint);
+                    if ui
+                        .add_enabled(self.stepped_integer(1).is_some(), egui::Button::new("+"))
+                        .on_hover_text("Increase by 1")
+                        .clicked()
+                    {
+                        self.step_integer(1);
+                    }
+                });
+                if !self.use_default && self.text.parse::<i64>().is_err() {
+                    ui.colored_label(ui.visuals().error_fg_color, "Enter a valid whole number.");
+                }
+            }
+            "bool" => {
+                ui.horizontal(|ui| {
+                    if ui.selectable_label(self.text == "true", "True").clicked() {
+                        self.set_override("true".into());
+                    }
+                    if ui.selectable_label(self.text == "false", "False").clicked() {
+                        self.set_override("false".into());
+                    }
+                });
+                if !self.use_default && self.text.parse::<bool>().is_err() {
+                    ui.weak("Select True or False.");
+                }
+            }
+            _ => {
+                let hint = if dynamic_default {
+                    "Default evaluated when run"
+                } else {
+                    match self.ty.as_str() {
+                        "string" => "Enter text",
+                        "double" => "Enter a number",
+                        _ => "Enter JSON",
+                    }
+                };
+                self.edit_text(ui, f32::INFINITY, hint);
+                if self.ty == "double"
+                    && !self.use_default
+                    && !self.text.parse::<f64>().is_ok_and(f64::is_finite)
+                {
+                    ui.colored_label(ui.visuals().error_fg_color, "Enter a finite number.");
+                }
+            }
+        }
+        if self.default.is_some() {
+            if self.use_default {
+                if dynamic_default {
+                    ui.weak("Using default (evaluated when run)");
+                } else {
+                    ui.weak("Using default");
+                }
+            } else {
+                ui.horizontal(|ui| {
+                    ui.weak("Custom input");
+                    if ui
+                        .small_button("Reset")
+                        .on_hover_text("Restore source default")
+                        .clicked()
+                    {
+                        self.reset();
+                    }
+                });
+            }
+            // Display source text, never execute a default expression in the editor.
+            if let Some(default) = &self.default {
+                ui.weak(format!("Default: {default}"));
+            }
+        } else {
+            ui.weak("Required input");
+        }
+        ui.add_space(6.0);
+    }
+}
+
 struct Tab {
     id: u64,
     doc: Document,
@@ -117,6 +262,7 @@ impl Tab {
         }
     }
     fn select_workflow(&mut self, name: String) {
+        let same_workflow = self.workflow == name;
         self.workflow = name;
         let params = self
             .analysis
@@ -128,24 +274,21 @@ impl Tab {
         self.arguments = params
             .into_iter()
             .map(|p| {
-                let previous = old.iter().find(|a| a.name == p.name && a.ty == p.ty);
-                let literal = p.default.as_ref().and_then(|d| {
-                    if p.ty == "string" {
-                        serde_json::from_str::<String>(d).ok()
-                    } else {
-                        serde_json::from_str::<serde_json::Value>(d)
-                            .ok()
-                            .map(|_| d.clone())
-                    }
-                });
+                let previous = old
+                    .iter()
+                    .find(|a| same_workflow && a.name == p.name && a.ty == p.ty && !a.use_default);
+                let literal = p
+                    .default
+                    .as_deref()
+                    .and_then(|d| literal_argument_default(&p.ty, d));
                 Argument {
                     name: p.name,
                     ty: p.ty,
                     text: previous
                         .map(|a| a.text.clone())
-                        .unwrap_or_else(|| literal.clone().unwrap_or_default()),
+                        .unwrap_or_else(|| literal.unwrap_or_default()),
                     default: p.default,
-                    use_default: previous.map(|a| a.use_default).unwrap_or(p.optional),
+                    use_default: previous.is_none() && p.optional,
                 }
             })
             .collect();
@@ -162,18 +305,9 @@ impl Tab {
             .map(|a| {
                 if a.use_default {
                     let d = a.default.as_deref().ok_or("Missing default")?;
-                    if a.ty == "string" {
-                        serde_json::from_str::<String>(d).map_err(|_| {
-                            format!("Enter {} explicitly before supplying later inputs.", a.name)
-                        })
-                    } else if serde_json::from_str::<serde_json::Value>(d).is_ok() {
-                        Ok(d.into())
-                    } else {
-                        Err(format!(
-                            "Enter {} explicitly before supplying later parameters",
-                            a.name
-                        ))
-                    }
+                    literal_argument_default(&a.ty, d).ok_or_else(|| {
+                        format!("Enter {} explicitly before supplying later inputs.", a.name)
+                    })
                 } else {
                     Ok(a.text.clone())
                 }
@@ -1207,6 +1341,20 @@ impl Studio {
         ui.label(RichText::new("Inputs and components").size(11.0).weak());
         ui.separator();
         egui::ScrollArea::vertical().id_salt("inspector").show(ui,|ui| {
+            let available_models = self.model_manager.available_model_names();
+            let tab=&mut self.tabs[self.active];
+            let names:Vec<_>=tab.analysis.iter().filter(|d|d.kind=="workflow").map(|d|d.name.clone()).collect();
+            ui.strong("Workflow");
+            let mut selected=tab.workflow.clone();
+            egui::ComboBox::from_id_salt("workflow").width(ui.available_width()-12.0).selected_text(if selected.is_empty(){"No workflow"}else{&selected}).show_ui(ui,|ui|{for name in &names{ui.selectable_value(&mut selected,name.clone(),name);}});
+            if selected!=tab.workflow{tab.select_workflow(selected);}
+            ui.push_id((tab.id, tab.workflow.clone()), |ui| {
+                for (index, argument) in tab.arguments.iter_mut().enumerate() {
+                    ui.push_id(index, |ui| argument.show(ui));
+                }
+            });
+            if names.is_empty(){ui.weak("No runnable workflow is available.");}
+            ui.add_space(10.0);ui.separator();
             ui.strong("Run budgets");
             let elapsed_ms = if self.runner.is_some() {
                 self.run_started
@@ -1223,22 +1371,7 @@ impl Studio {
             ui.add(egui::ProgressBar::new(RunBudget::progress(elapsed_ms, self.run_budget.deadline_ms)).show_percentage());
             ui.add_space(8.0);
             ui.separator();
-            let available_models = self.model_manager.available_model_names();
-            let tab=&mut self.tabs[self.active];
-            let names:Vec<_>=tab.analysis.iter().filter(|d|d.kind=="workflow").map(|d|d.name.clone()).collect();
-            ui.strong("Workflow");
-            let mut selected=tab.workflow.clone();
-            egui::ComboBox::from_id_salt("workflow").width(ui.available_width()-12.0).selected_text(if selected.is_empty(){"No workflow"}else{&selected}).show_ui(ui,|ui|{for name in &names{ui.selectable_value(&mut selected,name.clone(),name);}});
-            if selected!=tab.workflow{tab.select_workflow(selected);}
-            for a in &mut tab.arguments {
-                ui.horizontal(|ui|{ui.label(&a.name);ui.weak(display_type(&a.ty));});
-                ui.checkbox(&mut a.use_default,"Use default input");
-                if !a.use_default {
-                    ui.add(egui::TextEdit::singleline(&mut a.text).desired_width(f32::INFINITY).hint_text(if a.ty=="string"{"Enter text"}else{"Enter a value"}));
-                }
-            }
-            if names.is_empty(){ui.weak("No runnable workflow is available.");}
-            ui.add_space(10.0);ui.separator();ui.strong("Model service");
+            ui.strong("Model service");
             ui.add(egui::TextEdit::singleline(&mut self.endpoint).desired_width(f32::INFINITY));
             ui.label(RichText::new("Configured address; connection not tested.\nModels are chosen for each agent.").size(11.0).weak());
             let agents: Vec<_> = tab.analysis.iter().filter(|d| d.kind == "agent").map(|d| (d.name.clone(), d.details.iter().find(|(key, _)| key == "model").map(|(_, value)| value.clone()).unwrap_or_default())).collect();
@@ -2020,8 +2153,127 @@ mod tests {
         tab.analysis = p.declarations();
         tab.select_workflow("Main".into());
         assert!(tab.raw_arguments().unwrap().is_empty());
-        tab.arguments[0].use_default = false;
-        tab.arguments[0].text = "9".into();
+        assert_eq!(tab.arguments[0].text, "3");
+        tab.arguments[0].set_override("9".into());
         assert_eq!(tab.raw_arguments().unwrap(), vec!["9"]);
+        tab.arguments[0].reset();
+        assert_eq!(tab.arguments[0].text, "3");
+        assert!(tab.raw_arguments().unwrap().is_empty());
+    }
+
+    fn arguments_for(source: &str) -> Tab {
+        let program = CompiledProgram::from_source("test.camel", source).unwrap();
+        let mut tab = Tab::new(1, Document::new(String::new()));
+        tab.analysis = program.declarations();
+        tab.select_workflow("Main".into());
+        tab
+    }
+
+    #[test]
+    fn editing_later_input_preserves_earlier_literal_default() {
+        let mut tab = arguments_for(
+            "workflow int Main(int checks = 100, int failures = 10) { return checks - failures; }",
+        );
+        assert_eq!(tab.arguments[0].text, "100");
+        assert_eq!(tab.arguments[1].text, "10");
+        tab.arguments[1].set_override("25".into());
+        assert_eq!(tab.raw_arguments().unwrap(), vec!["100", "25"]);
+        tab.arguments[1].step_integer(1);
+        assert_eq!(tab.raw_arguments().unwrap(), vec!["100", "26"]);
+        tab.arguments[1].reset();
+        assert_eq!(tab.arguments[1].text, "10");
+        assert!(tab.raw_arguments().unwrap().is_empty());
+    }
+
+    #[test]
+    fn integer_steps_preserve_exact_values_and_reject_overflow() {
+        let mut tab = arguments_for("workflow int Main(int n = 3) { return n; }");
+        let argument = &mut tab.arguments[0];
+        argument.step_integer(-1);
+        assert_eq!(argument.text, "2");
+        assert!(!argument.use_default);
+        argument.set_override(i64::MAX.to_string());
+        argument.step_integer(1);
+        assert_eq!(argument.text, i64::MAX.to_string());
+        argument.step_integer(-1);
+        assert_eq!(argument.text, (i64::MAX - 1).to_string());
+        argument.set_override(i64::MIN.to_string());
+        argument.step_integer(-1);
+        assert_eq!(argument.text, i64::MIN.to_string());
+        argument.set_override("not an integer".into());
+        argument.step_integer(1);
+        assert_eq!(argument.text, "not an integer");
+    }
+
+    #[test]
+    fn boolean_and_string_inputs_keep_their_actual_defaults() {
+        let mut tab = arguments_for(
+            r#"workflow bool Main(bool accepted = false, string label = "release") { return accepted; }"#,
+        );
+        assert_eq!(tab.arguments[0].text, "false");
+        assert_eq!(tab.arguments[1].text, "release");
+        tab.arguments[0].set_override("true".into());
+        tab.arguments[1].set_override(String::new());
+        assert_eq!(tab.raw_arguments().unwrap(), vec!["true", ""]);
+        tab.arguments[0].reset();
+        assert_eq!(tab.raw_arguments().unwrap(), vec!["false", ""]);
+        tab.arguments[1].reset();
+        assert!(tab.raw_arguments().unwrap().is_empty());
+    }
+
+    #[test]
+    fn computed_defaults_are_not_evaluated_by_studio() {
+        let mut tab = arguments_for(
+            "int Initial() { return 10; } workflow int Main(int count = Initial(), int failures = 0) { return count - failures; }",
+        );
+        assert!(tab.arguments[0].text.is_empty());
+        assert!(tab.raw_arguments().unwrap().is_empty());
+        tab.arguments[1].set_override("5".into());
+        assert!(tab.raw_arguments().unwrap_err().contains("count"));
+        tab.arguments[0].set_override("10".into());
+        assert_eq!(tab.raw_arguments().unwrap(), vec!["10", "5"]);
+        tab.arguments[0].reset();
+        tab.arguments[1].reset();
+        assert!(tab.raw_arguments().unwrap().is_empty());
+    }
+
+    #[test]
+    fn reanalysis_updates_defaults_but_keeps_custom_values() {
+        let mut tab = arguments_for(
+            "workflow int Main(int checks = 100, int failures = 10) { return checks - failures; }",
+        );
+        tab.arguments[1].set_override("25".into());
+        tab.analysis = CompiledProgram::from_source(
+            "test.camel",
+            "workflow int Main(int checks = 200, int failures = 20) { return checks - failures; }",
+        )
+        .unwrap()
+        .declarations();
+        tab.select_workflow("Main".into());
+        assert_eq!(tab.arguments[0].text, "200");
+        assert_eq!(tab.raw_arguments().unwrap(), vec!["200", "25"]);
+        tab.arguments[1].reset();
+        assert_eq!(tab.arguments[1].text, "20");
+        assert!(tab.raw_arguments().unwrap().is_empty());
+        tab.analysis = CompiledProgram::from_source(
+            "test.camel",
+            "workflow int Main(int checks) { return checks; }",
+        )
+        .unwrap()
+        .declarations();
+        tab.select_workflow("Main".into());
+        assert!(!tab.arguments[0].use_default);
+        assert!(tab.arguments[0].text.is_empty());
+    }
+
+    #[test]
+    fn switching_workflows_does_not_carry_unrelated_input_overrides() {
+        let mut tab = arguments_for(
+            "workflow int Main(int n = 3) { return n; } workflow int Other(int n = 7) { return n; }",
+        );
+        tab.arguments[0].set_override("9".into());
+        tab.select_workflow("Other".into());
+        assert_eq!(tab.arguments[0].text, "7");
+        assert!(tab.raw_arguments().unwrap().is_empty());
     }
 }
