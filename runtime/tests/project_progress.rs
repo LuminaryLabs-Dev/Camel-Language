@@ -11,6 +11,13 @@ use camel_audio_runtime::{
 use serde_json::{json, Value as Json};
 use std::{path::Path, sync::Arc};
 
+// This tests durable correctness rather than filesystem throughput. Hosted
+// Windows workers can stall while flushing independent SQLite journals.
+// Keep the test deadline finite and below the project lease; production
+// timeout, lease and verification policies remain unchanged.
+const FIXTURE_WALL_MS: u64 = 120_000;
+const FIXTURE_LEASE_MS: u64 = 300_000;
+
 struct Exact(i64);
 impl Verifier for Exact {
     fn verify(&self, value: &Json) -> KernelResult<bool> {
@@ -45,7 +52,7 @@ fn template(increase: bool) -> (CompiledProgram, Registry) {
              "repair_entry":null,"max_repairs":0}
         ],
         "parallelism":1,"max_fan_out":2,"max_actions":6,"max_rejections":0,
-        "wall_timeout_ms":30000,
+        "wall_timeout_ms":FIXTURE_WALL_MS,
         "publication":{"source_task":"advance","supervisor_task":"review",
          "evidence_tasks":["review"],"checks":[
             {"task":"advance","check":{"id":"verified","predicate":{"kind":"external","verifier":"exact"}}}
@@ -85,7 +92,7 @@ fn provision(path: &Path, registry: &Registry) -> ProjectId {
 
 fn claim(store: &ProjectStore, project: &ProjectId, key: &str) -> ProjectPass {
     store.enqueue(project, key).unwrap();
-    let Claim::Claimed { pass } = store.claim(project, 120_000).unwrap() else {
+    let Claim::Claimed { pass } = store.claim(project, FIXTURE_LEASE_MS).unwrap() else {
         panic!("expected claim");
     };
     pass
@@ -110,11 +117,18 @@ fn runner(
     .with_verifiers(verifiers)
 }
 
-fn completed(result: ProjectRun) -> PassOutcome {
-    let ProjectRun::Completed { outcome } = result else {
-        panic!("expected completed project pass");
-    };
-    outcome
+fn completed(path: &Path, result: ProjectRun) -> PassOutcome {
+    match result {
+        ProjectRun::Completed { outcome } => outcome,
+        ProjectRun::RecoveryRequired { society_id } => {
+            let store = SocietyStore::open_inspection(path).unwrap();
+            let report = store.report(&society_id);
+            let events = store.events(&society_id, 0, 1000);
+            panic!(
+                "expected completed project pass; society {society_id}; report: {report:#?}; events: {events:#?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -129,7 +143,7 @@ fn two_verified_passes_carry_checkpoint_across_reopen() {
         let result = runner(&path, program.clone(), registry.clone(), 1)
             .run_project(&id, &pass.id)
             .unwrap();
-        let outcome = completed(result);
+        let outcome = completed(&path, result);
         assert_eq!(outcome.checkpoint_revision, Some(1));
         assert_eq!(outcome.metric, Some(1));
         assert_eq!(
@@ -144,6 +158,7 @@ fn two_verified_passes_carry_checkpoint_across_reopen() {
     let reopened = ProjectStore::open(&path).unwrap();
     let pass = claim(&reopened, &id, "second");
     let second = completed(
+        &path,
         runner(&path, program, registry, 2)
             .run_project(&id, &pass.id)
             .unwrap(),
@@ -169,6 +184,7 @@ fn verified_but_nonimproving_artifact_does_not_advance() {
     let store = ProjectStore::open(&path).unwrap();
     let pass = claim(&store, &id, "nonimproving");
     let outcome = completed(
+        &path,
         runner(&path, program, registry, 0)
             .run_project(&id, &pass.id)
             .unwrap(),
@@ -192,6 +208,16 @@ fn blocked_society_keeps_link_and_prevents_redispatch_or_manual_release() {
     let ProjectRun::RecoveryRequired { society_id } = result else {
         panic!("expected blocked society");
     };
+    let report = SocietyStore::open_inspection(&path)
+        .unwrap()
+        .report(&society_id)
+        .unwrap();
+    assert_eq!(
+        report.reason.as_deref(),
+        Some("publication_verifier_rejected"),
+        "{report:#?}"
+    );
+    assert!(report.publication_checks.iter().any(|check| !check.passed));
     assert_eq!(
         store.linked_society(&id, &pass.id).unwrap(),
         Some(society_id)
@@ -201,7 +227,7 @@ fn blocked_society_keeps_link_and_prevents_redispatch_or_manual_release() {
         .run_project(&id, &pass.id)
         .is_err());
     assert!(matches!(
-        store.claim(&id, 120_000).unwrap(),
+        store.claim(&id, FIXTURE_LEASE_MS).unwrap(),
         Claim::Busy { .. }
     ));
     assert!(store.latest_checkpoint(&id).unwrap().is_none());

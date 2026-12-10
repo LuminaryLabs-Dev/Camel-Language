@@ -1492,7 +1492,7 @@ fn graph(ui: &mut egui::Ui, flow: &Flow) {
                 }
             }
             let painter = ui.painter();
-            let line = egui::Stroke::new(1.0, ui.visuals().weak_text_color());
+            let line = egui::Stroke::new(1.0_f32, ui.visuals().weak_text_color());
             for task in &flow.tasks {
                 if let Some(node) = nodes.get(task.id.as_str()) {
                     for dep in &task.depends_on {
@@ -1647,7 +1647,7 @@ mod tests {
         let database = dir.path().join("society.sqlite");
         let program = CompiledProgram::load(&source).unwrap();
         let registry = Registry::compile(&program, flow.clone()).unwrap();
-        let mut runner = SocietyRunner::new(
+        let runner = SocietyRunner::new(
             program,
             registry,
             Host::default(),
@@ -1676,7 +1676,7 @@ mod tests {
             };
         let program = CompiledProgram::load(&source).unwrap();
         let registry = Registry::compile(&program, flow).unwrap();
-        let mut runner = SocietyRunner::new(
+        let runner = SocietyRunner::new(
             program,
             registry,
             Host::default(),
