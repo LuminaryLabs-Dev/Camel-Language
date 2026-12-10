@@ -215,10 +215,13 @@ impl ModelManager {
         });
         if provider != self.provider {
             self.provider = provider;
-            match provider {
-                Provider::Ollama => self.server_endpoint = DEFAULT_OLLAMA.into(),
-                Provider::LmStudio => self.server_endpoint = DEFAULT_LM_STUDIO.into(),
-                _ => {}
+            let current = endpoint(&self.server_endpoint);
+            if current.is_empty() || current == DEFAULT_LM_STUDIO || current == DEFAULT_OLLAMA {
+                match provider {
+                    Provider::Ollama => self.server_endpoint = DEFAULT_OLLAMA.into(),
+                    Provider::LmStudio => self.server_endpoint = DEFAULT_LM_STUDIO.into(),
+                    _ => {}
+                }
             }
             self.clear_discovery();
             self.message = None;
@@ -339,7 +342,7 @@ impl ModelManager {
         ui.separator();
         ui.strong("Models installed in Ollama");
         if self.installed.is_empty() {
-            ui.weak("No local Ollama models listed. Check that Ollama is running.");
+            ui.weak("Connected to Ollama; no installed models were returned.");
         }
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
@@ -419,11 +422,10 @@ impl ModelManager {
                 for model in &self.models {
                     let selected = self.selected_model.as_deref() == Some(&model.id);
                     if ui
-                        .add_enabled(
-                            self.busy.is_none(),
-                            egui::Button::new(egui::RichText::new(&model.id).strong())
-                                .selected(selected),
-                        )
+                        .add_enabled_ui(self.busy.is_none(), |ui| {
+                            ui.selectable_label(selected, egui::RichText::new(&model.id).strong())
+                        })
+                        .inner
                         .clicked()
                     {
                         inspect = Some(model.id.clone());
@@ -651,7 +653,9 @@ impl ModelManager {
             return;
         }
         if kind == Operation::Read && self.abandoned_reads.len() >= MAX_ABANDONED_READS {
-            self.message = Some("Previous cancelled checks are still winding down. Try again shortly.".into());
+            self.message = Some(
+                "Previous cancelled checks are still winding down. Try again shortly.".into(),
+            );
             return;
         }
         let (tx, rx) = mpsc::channel();
@@ -695,7 +699,9 @@ impl ModelManager {
             Some(Operation::Mutation) => {
                 self.stopping = true;
                 self.busy = Some("Stopping after current transfer or server request…".into());
-                self.message = Some("Already submitted server operations may still finish. Model status will be refreshed.".into());
+                self.message = Some(
+                    "Already submitted server operations may still finish. Model status will be refreshed.".into(),
+                );
             }
             None => {}
         }
@@ -721,7 +727,13 @@ impl ModelManager {
                 Ok(update) => update,
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.message = Some("Model operation stopped unexpectedly.".into());
+                    let message = "Model operation stopped unexpectedly.";
+                    if self.operation == Some(Operation::Mutation) {
+                        self.pending_refresh_message = Some(message.into());
+                        refresh = true;
+                    } else {
+                        self.message = Some(message.into());
+                    }
                     finished = true;
                     break;
                 }
@@ -806,7 +818,8 @@ impl ModelManager {
                     refresh = true;
                 }
                 Update::Imported(Err(error)) => {
-                    self.pending_refresh_message = Some(format!("Model import stopped or failed: {error}"));
+                    self.pending_refresh_message =
+                        Some(format!("Model import stopped or failed: {error}"));
                     finished = true;
                     refresh = true;
                 }
@@ -991,6 +1004,35 @@ mod tests {
     }
 
     #[test]
+    fn auto_detection_accepts_compatible_server_without_native_probes() {
+        let (address, server) = mock_server(vec![(
+            "/v1/models",
+            "200 OK",
+            r#"{"data":[]}"#,
+        )]);
+        let models = discover_models(&address, Provider::Auto, None, &AtomicBool::new(false))
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(models.provider, Provider::Compatible);
+        assert!(models.installed.is_empty());
+    }
+
+    #[test]
+    fn unavailable_server_and_cancelled_discovery_return_errors() {
+        let (address, server) = mock_server(vec![(
+            "/v1/models",
+            "503 Service Unavailable",
+            "{}",
+        )]);
+        let error = discover_models(&address, Provider::LmStudio, None, &AtomicBool::new(false))
+            .err()
+            .unwrap();
+        server.join().unwrap();
+        assert!(error.contains("503"));
+        assert!(discover_models(&address, Provider::Auto, None, &AtomicBool::new(true)).is_err());
+    }
+
+    #[test]
     fn malformed_provider_responses_do_not_count_as_connected() {
         let (address, server) = mock_server(vec![("/v1/models", "200 OK", r#"{"error":"wrong API"}"#)]);
         assert!(discover_models(&address, Provider::Compatible, None, &AtomicBool::new(false)).is_err());
@@ -1162,10 +1204,7 @@ fn read_model_list<T: serde::de::DeserializeOwned>(
     serde_json::from_slice(&bytes).map_err(|error| format!("Invalid model-list response: {error}"))
 }
 
-fn list_ollama_models(
-    server: &str,
-    flag: &AtomicBool,
-) -> Result<LocalModels, String> {
+fn list_ollama_models(server: &str, flag: &AtomicBool) -> Result<LocalModels, String> {
     cancelled(flag)?;
     let client = discovery_client()?;
     let installed = read_model_list::<OllamaTags>(client.get(format!("{server}/api/tags")))?.models;
@@ -1176,7 +1215,10 @@ fn list_ollama_models(
             Some(response.models.into_iter().map(|model| model.name).collect()),
             None,
         ),
-        Err(error) => (None, Some(format!("Loaded-model status unavailable: {error}"))),
+        Err(error) => (
+            None,
+            Some(format!("Loaded-model status unavailable: {error}")),
+        ),
     };
     cancelled(flag)?;
     Ok(LocalModels {
@@ -1267,7 +1309,7 @@ fn load_ollama_model(endpoint: &str, name: &str, context: &str) -> Result<(), St
     if !(512..=262_144).contains(&context) {
         return Err("Context size must be 512..262144 tokens".into());
     }
-    let response = http_client()?
+    let response = model_action_client()?
         .post(format!("{endpoint}/api/generate"))
         .json(&serde_json::json!({
             "model": name,
@@ -1288,7 +1330,7 @@ fn load_ollama_model(endpoint: &str, name: &str, context: &str) -> Result<(), St
 }
 
 fn unload_ollama_model(endpoint: &str, name: &str) -> Result<(), String> {
-    let response = http_client()?
+    let response = model_action_client()?
         .post(format!("{endpoint}/api/generate"))
         .json(&serde_json::json!({
             "model": name,
@@ -1501,7 +1543,9 @@ fn validated_endpoint(value: &str) -> Result<String, String> {
         || url.query().is_some()
         || url.fragment().is_some()
     {
-        return Err("Use an HTTP(S) server address without embedded credentials, query, or fragment.".into());
+        return Err(
+            "Use an HTTP(S) server address without embedded credentials, query, or fragment.".into(),
+        );
     }
     Ok(normalized)
 }
@@ -1521,6 +1565,16 @@ fn metadata_client() -> Result<reqwest::blocking::Client, String> {
         .user_agent(concat!("Camel-Studio/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|error| error.to_string())
+}
+
+fn model_action_client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .user_agent(concat!("Camel-Studio/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(Duration::from_secs(180))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|error| error.to_string())
 }
