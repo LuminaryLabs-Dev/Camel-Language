@@ -274,9 +274,9 @@ impl Tab {
         self.arguments = params
             .into_iter()
             .map(|p| {
-                let previous = old.iter().find(|a| {
-                    same_workflow && a.name == p.name && a.ty == p.ty && !a.use_default
-                });
+                let previous = old
+                    .iter()
+                    .find(|a| same_workflow && a.name == p.name && a.ty == p.ty && !a.use_default);
                 let literal = p
                     .default
                     .as_deref()
